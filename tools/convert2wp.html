@@ -309,7 +309,11 @@ document.addEventListener('DOMContentLoaded', function() {
             domChanged = false;
             el.querySelectorAll('span').forEach(span => {
                 if (!span.textContent.trim() && !span.querySelector('img')) {
-                    span.remove();
+                    if (span.textContent.length > 0) {
+                        span.replaceWith(' ');
+                    } else {
+                        span.remove();
+                    }
                     domChanged = true;
                 }
             });
@@ -325,7 +329,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         }
         let html = el.innerHTML;
-        html = html.replace(/<span[^>]*>\s*<\/span>/gi, '');
+        html = html.replace(/<span[^>]*><\/span>/gi, '');
         html = convertInlineTags(html);
         html = html.replace(/\r?\n/g, ' ').replace(/ {2,}/g, ' ');
         html = html.replace(/&nbsp;/g, '\u00a0');
@@ -931,7 +935,11 @@ document.addEventListener('DOMContentLoaded', function() {
             domChanged = false;
             clone.querySelectorAll('span').forEach(span => {
                 if (!span.textContent.trim() && !span.querySelector('img')) {
-                    span.remove();
+                    if (span.textContent.length > 0) {
+                        span.replaceWith(' ');
+                    } else {
+                        span.remove();
+                    }
                     domChanged = true;
                     return;
                 }
