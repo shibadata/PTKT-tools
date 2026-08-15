@@ -150,6 +150,8 @@
             <li>Toggle (checkbox hack) → WordPress details block</li>
             <li><code>&lt;!--more--&gt;</code> → WordPress more block</li>
             <li>Footnote/Endnote: giữ nguyên ID links</li>
+            <li>Bảng → WordPress table block; h2–h6, list, blockquote, ảnh nằm trong <code>&lt;div&gt;</code> đều được giữ</li>
+            <li>Cảnh báo vàng nếu có khối lạ không convert được (không im lặng bỏ nội dung)</li>
         </ul>
         <ul class="instr-wp">
             <li>Heading h1 → h2, giữ level cho h3–h6</li>
@@ -159,6 +161,7 @@
             <li>Drop inline font-size/font-family, giữ color</li>
             <li>text-align justify/center → WP block attrs + class (dùng đúng attribute <code>align</code>/<code>textAlign</code> nên không còn lỗi "Attempt Recovery")</li>
             <li>padding-left → preserved as inline style on &lt;p&gt;</li>
+            <li>Bảng → WordPress table block; video (iframe/figure) → embed block</li>
             <li>Append citation block cuối bài</li>
         </ul>
     </details>
@@ -442,8 +445,11 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function isEndnoteList(el) {
-        const style = el.getAttribute('style') || '';
-        return style.includes('endnote-list') || style.includes('footnote-list') ||
+        // endnote-list / footnote-list are class names — they were being looked
+        // for in the style attribute, so this only ever matched via the id
+        // fallback below.
+        const marker = (el.getAttribute('class') || '') + ' ' + (el.getAttribute('style') || '');
+        return marker.includes('endnote-list') || marker.includes('footnote-list') ||
                el.querySelector('[id^="edn"], [id^="ftn"], [name^="_ftn"], [name^="_edn"]') !== null;
     }
 
@@ -787,7 +793,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     const listTag = tag;
                     const blockName = tag === 'ol' ? 'list {"ordered":true}' : 'list';
                     const listClass = 'wp-block-list';
-                    stats.paragraphs++;
+                    stats.lists++;
                     blocks.push(`<!-- wp:${blockName} -->\n<${listTag} class="${listClass}">${listItems}</${listTag}>\n<!-- /wp:list -->`);
                 }
                 i++; continue;
@@ -1546,7 +1552,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const source = getSource();
             const cleanInput = sanitizeInput(inputText.value);
 
-            const dupes = source === 'wp' ? checkDuplicateFootnoteNames(cleanInput) : [];
+            // Duplicate footnote names come from Word/Docs and affect both sources.
+            const dupes = checkDuplicateFootnoteNames(cleanInput);
             const imgUrls = extractImages(cleanInput);
 
             const result = source === 'wp' ? convertWordPress(cleanInput) : convertBlogger(cleanInput);
@@ -1564,8 +1571,14 @@ document.addEventListener('DOMContentLoaded', function() {
             if (stats.footnotes > 0) parts.push(stats.footnotes + ' footnote');
             if (stats.lists > 0) parts.push(stats.lists + ' list');
             if (stats.tables > 0) parts.push(stats.tables + ' table');
-            if (dupes.length > 0) {
-                showStatus('⚠️ Footnote name bị trùng: ' + dupes.join(', ') + ' — kiểm tra lại! (Convert xong: ' + parts.join(', ') + ')', 'warning');
+            // Surface anything the parser had no dedicated branch for, so silent
+            // content loss can never happen again without a visible signal.
+            const warns = [];
+            if (dupes.length > 0) warns.push('Footnote name bị trùng: ' + dupes.join(', '));
+            if (stats.dropped > 0) warns.push(stats.dropped + ' khối KHÔNG convert được — kiểm tra bài gốc!');
+            if (stats.recovered > 0) warns.push(stats.recovered + ' khối lạ đã giữ lại dạng đoạn văn — soi lại cho chắc');
+            if (warns.length > 0) {
+                showStatus('⚠️ ' + warns.join(' | ') + ' (Convert xong: ' + parts.join(', ') + ')', 'warning');
             } else {
                 showStatus('Convert (' + source + ') thành công! Blocks: ' + parts.join(', '));
             }
