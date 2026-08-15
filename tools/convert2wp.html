@@ -204,7 +204,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const imagesSection = document.getElementById('imagesSection');
     const imagesList = document.getElementById('imagesList');
 
-    let stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0 };
+    let stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0, tables: 0, recovered: 0, dropped: 0 };
     let extractedImages = [];
 
     function showStatus(msg, type) {
@@ -453,6 +453,64 @@ document.addEventListener('DOMContentLoaded', function() {
                node.getAttribute('for').startsWith('toggle');
     }
 
+    // ---- Escaping ----------------------------------------------------------
+    // Values interpolated into markup come straight from the pasted HTML, so a
+    // caption or alt text containing " or & would otherwise break the attribute
+    // (and fail WordPress block validation → "Attempt Recovery").
+    function escAttr(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function escText(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    // Values placed inside the block-comment JSON must be valid JSON strings.
+    function escJson(s) {
+        return JSON.stringify(String(s == null ? '' : s)).slice(1, -1);
+    }
+
+    function unwrapEl(el) {
+        while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+        el.remove();
+    }
+
+    // Blogger serves images at a display size; ask for the original instead.
+    function normalizeBloggerSrc(src) {
+        return (src || '').replace(/=w\d+(-h\d+)?$/, '=s16000').replace(/=s\d+$/, '=s16000');
+    }
+
+    // core/table — <figure class="wp-block-table"><table>…</table></figure>.
+    // inlineFn renders a cell's content (differs between Blogger and WP mode).
+    function wpTable(node, inlineFn) {
+        const renderRow = (tr) => {
+            const cells = Array.from(tr.children).filter(c => /^(td|th)$/i.test(c.tagName));
+            if (!cells.length) return '';
+            return '<tr>' + cells.map(c => {
+                const tag = c.tagName.toLowerCase();
+                let attrs = '';
+                const cs = c.getAttribute('colspan');
+                const rs = c.getAttribute('rowspan');
+                if (cs && cs !== '1') attrs += ` colspan="${escAttr(cs)}"`;
+                if (rs && rs !== '1') attrs += ` rowspan="${escAttr(rs)}"`;
+                return `<${tag}${attrs}>${inlineFn(c)}</${tag}>`;
+            }).join('') + '</tr>';
+        };
+        const collect = (sel) => Array.from(node.querySelectorAll(':scope > ' + sel + ' > tr'))
+            .map(renderRow).filter(Boolean).join('');
+        const head = collect('thead');
+        const foot = collect('tfoot');
+        const body = collect('tbody') +
+            Array.from(node.children).filter(c => c.tagName === 'TR').map(renderRow).filter(Boolean).join('');
+        if (!head && !body && !foot) return '';
+        let inner = '';
+        if (head) inner += `<thead>${head}</thead>`;
+        if (body) inner += `<tbody>${body}</tbody>`;
+        if (foot) inner += `<tfoot>${foot}</tfoot>`;
+        return `<!-- wp:table -->\n<figure class="wp-block-table"><table>${inner}</table></figure>\n<!-- /wp:table -->`;
+    }
+
     function wpParagraph(innerHtml, textAlign, paddingLeft, fontSize) {
         let jsonParts = [];
         // core/paragraph stores alignment in the top-level "align" attribute.
@@ -492,11 +550,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function wpImage(src, alt, caption, align, width, height) {
         let jsonParts = [];
-        if (align) jsonParts.push(`"align":"${align}"`);
+        if (align) jsonParts.push(`"align":"${escJson(align)}"`);
         jsonParts.push(`"sizeSlug":"large"`);
         if (width || height) {
-            if (width) jsonParts.push(`"width":"${width}"`);
-            if (height) jsonParts.push(`"height":"${height}"`);
+            if (width) jsonParts.push(`"width":"${escJson(width)}"`);
+            if (height) jsonParts.push(`"height":"${escJson(height)}"`);
         }
         let attrStr = jsonParts.length > 0 ? ' {' + jsonParts.join(',') + '}' : '';
         let classList = ['wp-block-image'];
@@ -511,13 +569,13 @@ document.addEventListener('DOMContentLoaded', function() {
             if (height) parts.push('height:' + height);
             imgStyle = ' style="' + parts.join(';') + '"';
         }
-        let imgTag = `<img src="${src}" alt="${alt || ''}"${imgStyle} />`;
+        let imgTag = `<img src="${escAttr(src)}" alt="${escAttr(alt)}"${imgStyle} />`;
         let captionHtml = caption ? `<figcaption class="wp-element-caption">${caption}</figcaption>` : '';
         return `<!-- wp:image${attrStr} -->\n<figure${classStr}>${imgTag}${captionHtml}</figure>\n<!-- /wp:image -->`;
     }
 
     function wpEmbed(url, caption) {
-        let jsonParts = [`"url":"${url}"`];
+        let jsonParts = [`"url":"${escJson(url)}"`];
         if (url.includes('youtu')) {
             jsonParts.push(`"type":"video"`, `"providerNameSlug":"youtube"`, `"responsive":true`,
                 `"className":"wp-embed-aspect-16-9 wp-has-aspect-ratio"`);
@@ -530,7 +588,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         let classStr = ' class="' + classList.join(' ') + '"';
         let captionHtml = caption ? `<figcaption class="wp-element-caption">${caption}</figcaption>` : '';
-        return `<!-- wp:embed${attrStr} -->\n<figure${classStr}><div class="wp-block-embed__wrapper">\n${url}\n</div>${captionHtml}</figure>\n<!-- /wp:embed -->`;
+        return `<!-- wp:embed${attrStr} -->\n<figure${classStr}><div class="wp-block-embed__wrapper">\n${escText(url)}\n</div>${captionHtml}</figure>\n<!-- /wp:embed -->`;
     }
 
     function wpMore() { return `<!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->`; }
@@ -583,10 +641,14 @@ document.addEventListener('DOMContentLoaded', function() {
         blocks.push(wpSeparator());
         const paragraphs = div.querySelectorAll('p');
         for (const p of paragraphs) {
+            // Unwrap the reference wrapper in the DOM. The old string pass deleted
+            // every </span> in the endnote, which tore open any surrounding
+            // coloured span and produced unbalanced markup.
+            p.querySelectorAll('span[class]').forEach(s => {
+                if (/endnotereference/i.test(s.getAttribute('class') || '')) unwrapEl(s);
+            });
             let html = cleanInnerHtml(p);
             if (html.trim()) {
-                html = html.replace(/<span[^>]*class="[^"]*EndnoteReference[^"]*"[^>]*>/gi, '');
-                html = html.replace(/<\/span>/gi, '');
                 html = html.trim();
                 if (html) {
                     stats.footnotes++;
@@ -624,7 +686,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function convertBlogger(bloggerHtml) {
-        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0 };
+        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0, tables: 0, recovered: 0, dropped: 0 };
         let html = preClean(bloggerHtml);
         html = cleanLinks(html);
         const parser = new DOMParser();
@@ -942,7 +1004,7 @@ document.addEventListener('DOMContentLoaded', function() {
             } catch (e) { /* leave placeholder */ }
         }
         return `<!-- wp:paragraph {"align":"justify"} -->\n` +
-            `<p class="has-text-align-justify"><strong><span>Nguồn bài viết: <u><a href="${href}">${title}</a></u></span></strong><span>, <em>${siteName}</em>, ${datePart}.</span></p>\n` +
+            `<p class="has-text-align-justify"><strong><span>Nguồn bài viết: <u><a href="${escAttr(href)}">${escText(title)}</a></u></span></strong><span>, <em>${escText(siteName)}</em>, ${escText(datePart)}.</span></p>\n` +
             `<!-- /wp:paragraph -->`;
     }
 
@@ -1112,7 +1174,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function wpUrlNote(url) {
-        return `<!-- wp:paragraph -->\n<p>${trimImageUrl(url)}</p>\n<!-- /wp:paragraph -->`;
+        return `<!-- wp:paragraph -->\n<p>${escText(trimImageUrl(url))}</p>\n<!-- /wp:paragraph -->`;
     }
 
     function wpSeparatorWp() {
@@ -1246,6 +1308,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
             if (tag === 'hr') { blocks.push(wpSeparatorWp()); stats.separators++; continue; }
 
+            if (tag === 'table') {
+                const block = wpTable(node, c => wrapBody(processInlineWp(c)));
+                if (block) { blocks.push(block); stats.tables++; }
+                continue;
+            }
+
             if (tag === 'blockquote') { blocks.push(wpQuoteWp(node)); stats.paragraphs++; continue; }
 
             if (tag === 'br') continue;
@@ -1282,7 +1350,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function convertWordPress(rawHtml) {
-        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0 };
+        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0, tables: 0, recovered: 0, dropped: 0 };
         const parser = new DOMParser();
         const doc = parser.parseFromString(rawHtml, 'text/html');
         const root = findContentRoot(doc);
@@ -1432,6 +1500,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (stats.separators > 0) parts.push(stats.separators + ' separator');
             if (stats.footnotes > 0) parts.push(stats.footnotes + ' footnote');
             if (stats.lists > 0) parts.push(stats.lists + ' list');
+            if (stats.tables > 0) parts.push(stats.tables + ' table');
             if (dupes.length > 0) {
                 showStatus('⚠️ Footnote name bị trùng: ' + dupes.join(', ') + ' — kiểm tra lại! (Convert xong: ' + parts.join(', ') + ')', 'warning');
             } else {
