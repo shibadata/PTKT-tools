@@ -693,12 +693,31 @@ document.addEventListener('DOMContentLoaded', function() {
         const doc = parser.parseFromString('<div id="wp-root">' + html + '</div>', 'text/html');
         const root = doc.getElementById('wp-root');
         const blocks = [];
-        const children = Array.from(root.childNodes);
+        processBloggerNodes(Array.from(root.childNodes), blocks, { isFirstHeading: true });
+        return blocks.join('\n\n');
+    }
+
+    // Tags that mean "this is a container, walk into it" rather than
+    // "this is a paragraph". Used to decide between recursing and rendering.
+    const BLOGGER_BLOCK_TAG = /^(div|p|h[1-6]|ul|ol|table|blockquote|hr|figure|section|article|pre|details|iframe)$/;
+
+    function hasBlockChild(el) {
+        for (const c of Array.from(el.children)) {
+            if (BLOGGER_BLOCK_TAG.test(c.tagName.toLowerCase())) return true;
+        }
+        return false;
+    }
+
+    function processBloggerNodes(children, blocks, state) {
         let i = 0;
-        let isFirstHeading = true;
         while (i < children.length) {
             const node = children[i];
-            if (node.nodeType === 3 && !node.textContent.trim()) { i++; continue; }
+            if (node.nodeType === 3) {
+                // Bare text between block elements used to vanish silently.
+                const t = node.textContent.trim();
+                if (t) { stats.paragraphs++; blocks.push(wpParagraph(escText(t), 'justify', '', '')); }
+                i++; continue;
+            }
             if (node.nodeType === 8) {
                 const text = node.textContent.trim();
                 if (text === 'more') { stats.more++; blocks.push(wpMore()); }
@@ -719,15 +738,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 const innerHtml = cleanInnerHtml(node);
                 const textAlign = getTextAlign(node) || 'center';
                 stats.headings++;
-                if (isFirstHeading) {
+                if (state.isFirstHeading) {
                     blocks.push(wpHeading('<strong>' + innerHtml.replace(/<\/?strong>/gi, '') + '</strong>', 2, textAlign, '36px'));
-                    isFirstHeading = false;
+                    state.isFirstHeading = false;
                 } else {
                     blocks.push(wpHeading('<strong>' + innerHtml.replace(/<\/?strong>/gi, '') + '</strong>', 2, textAlign, ''));
                 }
                 i++; continue;
             }
-            if (tag === 'h2' || tag === 'h3') {
+            if (/^h[2-6]$/.test(tag)) {
                 const innerHtml = cleanInnerHtml(node);
                 const level = parseInt(tag[1]);
                 stats.headings++;
@@ -783,22 +802,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 i++; continue;
             }
             if (tag === 'div') {
-                const innerBlocks = [];
-                const divChildren = Array.from(node.childNodes);
-                let di = 0;
-                while (di < divChildren.length) {
-                    const dNode = divChildren[di];
-                    if (dNode.nodeType === 1) {
-                        if (dNode.tagName === 'HR') { stats.separators++; innerBlocks.push(wpSeparator()); }
-                        else if (dNode.tagName === 'DIV' && isEndnoteList(dNode)) { processEndnoteList(dNode, innerBlocks); }
-                        else if (dNode.tagName === 'P') {
-                            const block = processBloggerParagraph(dNode);
-                            if (block) innerBlocks.push(block);
-                        }
-                    }
-                    di++;
+                // Previously only <p>/<hr>/endnote children were kept and everything
+                // else inside a <div> — headings, lists, blockquotes, tables, images,
+                // nested divs — was dropped without a trace. Recurse instead; a div
+                // with no block children is Blogger using <div> as a paragraph.
+                if (hasBlockChild(node)) {
+                    processBloggerNodes(Array.from(node.childNodes), blocks, state);
+                } else {
+                    blocks.push(...processBloggerParagraph(node));
                 }
-                if (innerBlocks.length > 0) blocks.push(...innerBlocks);
                 i++; continue;
             }
             if (tag === 'blockquote') {
@@ -826,9 +838,9 @@ document.addEventListener('DOMContentLoaded', function() {
                                 const stripped = origStyle.replace(/padding-left\s*:[^;]*(;|$)/gi, '').replace(/margin-left\s*:[^;]*(;|$)/gi, '').trim().replace(/;$/, '');
                                 child.setAttribute('style', (stripped ? stripped + ';' : '') + `padding-left:${px}px`);
                             }
-                            const block = processBloggerParagraph(child);
+                            const emitted = processBloggerParagraph(child);
                             if (px > 0) child.setAttribute('style', origStyle);
-                            if (block) blocks.push(block);
+                            blocks.push(...emitted);
                             continue;
                         }
                     }
@@ -837,8 +849,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 i++; continue;
             }
             if (tag === 'p') {
-                const block = processBloggerParagraph(node);
-                if (block) blocks.push(block);
+                blocks.push(...processBloggerParagraph(node));
                 i++; continue;
             }
             if (tag === 'figure') {
@@ -864,64 +875,98 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
                 i++; continue;
             }
-            if (tag === 'a') { i++; continue; }
+            if (tag === 'table') {
+                // Plain data table (tr-caption-container is handled above).
+                const block = wpTable(node, cleanInnerHtml);
+                if (block) { blocks.push(block); stats.tables++; }
+                i++; continue;
+            }
+
+            if (tag === 'iframe') {
+                const src = node.getAttribute('src') || '';
+                if (src) { stats.videos++; blocks.push(wpEmbed(extractYouTubeUrl(src), '')); }
+                i++; continue;
+            }
+
+            if (tag === 'a') {
+                // A bare <a name="..."> anchor carries no content and is skipped,
+                // but a link with text used to be dropped along with it.
+                if (node.textContent.trim()) {
+                    const wrap = node.ownerDocument.createElement('p');
+                    wrap.appendChild(node.cloneNode(true));
+                    const inner = cleanInnerHtml(wrap);
+                    if (inner.trim()) { stats.paragraphs++; blocks.push(wpParagraph(inner, 'justify', '', '')); }
+                }
+                i++; continue;
+            }
+
+            // ---- Safety net --------------------------------------------------
+            // Anything not named above used to fall through here and disappear
+            // silently. Walk into containers, render leaf content as a paragraph,
+            // and count whatever still cannot be salvaged so the UI can warn.
+            if (hasBlockChild(node)) {
+                processBloggerNodes(Array.from(node.childNodes), blocks, state);
+            } else if (node.textContent.trim() || node.querySelector('img')) {
+                const emitted = processBloggerParagraph(node);
+                if (emitted.length) { stats.recovered++; blocks.push(...emitted); }
+                else if (node.textContent.trim()) stats.dropped++;
+            }
             i++;
         }
-        return blocks.join('\n\n');
     }
 
+    // Returns an ARRAY of blocks: a paragraph may carry several images plus text,
+    // and the old single-return version kept only the first image and threw the
+    // surrounding text away.
     function processBloggerParagraph(node) {
-        // If paragraph contains a tr-caption-container table (Blogger image), extract as image block
-        const captionTable = node.querySelector('table.tr-caption-container');
-        if (captionTable) {
-            const img = captionTable.querySelector('img');
+        const out = [];
+
+        // Blogger wraps captioned images in table.tr-caption-container.
+        node.querySelectorAll('table.tr-caption-container').forEach(t => {
+            const img = t.querySelector('img');
             if (img) {
-                let src = img.getAttribute('src') || '';
-                src = src.replace(/=w\d+(-h\d+)?$/, '=s16000');
-                src = src.replace(/=s\d+$/, '=s16000');
-                // Get first non-empty tr-caption td text as caption
                 let caption = '';
-                captionTable.querySelectorAll('td.tr-caption').forEach(td => {
-                    const t = td.textContent.trim();
-                    if (!caption && t) caption = t;
+                t.querySelectorAll('td.tr-caption').forEach(td => {
+                    const x = td.textContent.trim();
+                    if (!caption && x) caption = x;
                 });
+                out.push(wpImage(normalizeBloggerSrc(img.getAttribute('src') || ''), '', caption, 'center', '', ''));
                 stats.images++;
-                return wpImage(src, '', caption, 'center', '', '');
             }
-        }
-        // If paragraph contains a standalone img (no wrapping table), extract as image block
-        const directImg = node.querySelector('img');
-        if (directImg) {
-            let src = directImg.getAttribute('src') || '';
-            src = src.replace(/=w\d+(-h\d+)?$/, '=s16000');
-            src = src.replace(/=s\d+$/, '=s16000');
-            const alt = directImg.getAttribute('alt') || '';
+            t.remove();
+        });
+
+        // Every remaining image, not just the first.
+        node.querySelectorAll('img').forEach(img => {
+            out.push(wpImage(normalizeBloggerSrc(img.getAttribute('src') || ''),
+                             img.getAttribute('alt') || '', '', 'center', '', ''));
             stats.images++;
-            return wpImage(src, alt, '', 'center', '', '');
-        }
+            img.remove();
+        });
+
         const textAlign = getTextAlign(node);
         const paddingLeft = getPaddingLeft(node);
+        if (!node.textContent.trim()) return out;
+
         if (isBoldOnlyParagraph(node)) {
             if (hasFontSizeInBold(node)) {
-                let innerHtml = cleanInnerHtml(node);
+                const innerHtml = cleanInnerHtml(node);
                 stats.headings++;
-                return wpHeading(innerHtml, 2, '', '');
+                out.push(wpHeading(innerHtml, 2, '', ''));
             } else {
-                let innerHtml = cleanInnerHtml(node);
+                const innerHtml = cleanInnerHtml(node);
                 const plainText = node.textContent.trim();
-                if (plainText.length < 50) {
-                    stats.paragraphs++;
-                    return wpParagraph(innerHtml, textAlign, paddingLeft, 'medium');
-                } else {
-                    stats.paragraphs++;
-                    return wpParagraph(innerHtml, textAlign, paddingLeft, '');
-                }
+                stats.paragraphs++;
+                out.push(wpParagraph(innerHtml, textAlign, paddingLeft, plainText.length < 50 ? 'medium' : ''));
             }
+            return out;
         }
-        let innerHtml = cleanInnerHtml(node);
-        if (!innerHtml.trim() || innerHtml.trim() === '&nbsp;' || innerHtml.trim() === '\u00a0') return null;
+
+        const innerHtml = cleanInnerHtml(node);
+        if (!innerHtml.trim() || innerHtml.trim() === '&nbsp;' || innerHtml.trim() === '\u00a0') return out;
         stats.paragraphs++;
-        return wpParagraph(innerHtml, textAlign, paddingLeft, '');
+        out.push(wpParagraph(innerHtml, textAlign, paddingLeft, ''));
+        return out;
     }
 
     // ============================================================
@@ -1257,6 +1302,18 @@ document.addEventListener('DOMContentLoaded', function() {
     function processWpFigure(node, blocks) {
         const img = node.querySelector('img');
         const figcaption = node.querySelector('figcaption');
+        // A figure wrapping an <iframe> is an embed (YouTube etc.); it used to be
+        // dropped entirely because only img/figcaption were looked at.
+        const iframe = node.querySelector('iframe');
+        if (iframe && !img) {
+            const src = iframe.getAttribute('src') || '';
+            if (src) {
+                const caption = figcaption ? processInlineWp(figcaption) : '';
+                blocks.push(wpEmbed(extractYouTubeUrl(src), caption));
+                stats.videos++;
+            }
+            return;
+        }
         if (img) {
             const src = img.getAttribute('src') || '';
             if (src) blocks.push(wpUrlNote(src));
@@ -1297,6 +1354,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 const src = node.getAttribute('src') || '';
                 if (src) blocks.push(wpUrlNote(src));
                 stats.images++;
+                continue;
+            }
+
+            if (tag === 'iframe') {
+                const src = node.getAttribute('src') || '';
+                if (src) { blocks.push(wpEmbed(extractYouTubeUrl(src), '')); stats.videos++; }
                 continue;
             }
 
