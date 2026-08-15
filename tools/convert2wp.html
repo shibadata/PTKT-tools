@@ -142,7 +142,8 @@
         <ul class="instr-blogger">
             <li>Ảnh → WordPress image block (auto canh giữa)</li>
             <li>Video YouTube → WordPress embed block</li>
-            <li>Strip inline styles (font-family, font-size, color, MSO...)</li>
+            <li>Xoá sạch mọi chỉ dẫn font của Blogger (font-family, font-size, line-height, letter-spacing, <code>&lt;font&gt;</code>, MSO...) — giữ lại color</li>
+            <li><code>font-weight</code>/<code>font-style</code> → <code>&lt;strong&gt;</code>/<code>&lt;em&gt;</code> (giữ đậm/nghiêng mà không giữ style)</li>
             <li>Giữ padding/margin-left (thụt lùi đoạn)</li>
             <li>Clean link patterns (underline-word → clean link)</li>
             <li>H1 → H2 (font-size 36px), bold paragraphs with font-size → H2</li>
@@ -156,7 +157,7 @@
             <li>Link → apply PTKT style <code>color: #C00000; text-decoration: underline</code></li>
             <li>Text wrap <code>&lt;span style="color: #393939"&gt;</code> (inner color override)</li>
             <li>Drop inline font-size/font-family, giữ color</li>
-            <li>text-align justify/center → WP block attrs + class</li>
+            <li>text-align justify/center → WP block attrs + class (dùng đúng attribute <code>align</code>/<code>textAlign</code> nên không còn lỗi "Attempt Recovery")</li>
             <li>padding-left → preserved as inline style on &lt;p&gt;</li>
             <li>Append citation block cuối bài</li>
         </ul>
@@ -303,7 +304,67 @@ document.addEventListener('DOMContentLoaded', function() {
         return '';
     }
 
+    // Typography declarations that are pure Blogger/Docs noise — never carried into WordPress.
+    // (font-weight / font-style are handled separately: promoted to <strong>/<em> so emphasis survives.)
+    const FONT_NOISE_PROP = /^(font|font-family|font-size|font-size-adjust|font-stretch|font-kerning|font-optical-sizing|font-feature-settings|font-variant(-[a-z]+)?|line-height|letter-spacing|word-spacing|text-size-adjust|-webkit-text-size-adjust|-webkit-font-smoothing|-moz-osx-font-smoothing|text-rendering)$/;
+
+    function wrapEmphasis(el, bold, italic) {
+        const doc = el.ownerDocument;
+        let inner = el;
+        if (bold) {
+            const s = doc.createElement('strong');
+            while (el.firstChild) s.appendChild(el.firstChild);
+            el.appendChild(s);
+            inner = s;
+        }
+        if (italic) {
+            const e = doc.createElement('em');
+            while (inner.firstChild) e.appendChild(inner.firstChild);
+            inner.appendChild(e);
+        }
+    }
+
+    // Remove every font instruction from a subtree, on ALL elements (not just spans).
+    // Keeps color, float, padding/margin, text-align, text-decoration.
+    function stripFontStyles(root) {
+        // <font face="..." size="..." color="..."> → span carrying only the color
+        root.querySelectorAll('font').forEach(f => {
+            const color = f.getAttribute('color');
+            const span = f.ownerDocument.createElement('span');
+            if (color) span.setAttribute('style', 'color: ' + color);
+            while (f.firstChild) span.appendChild(f.firstChild);
+            f.replaceWith(span);
+        });
+        root.querySelectorAll('[style]').forEach(el => {
+            const kept = [];
+            let bold = false, italic = false;
+            (el.getAttribute('style') || '').split(';').forEach(decl => {
+                const idx = decl.indexOf(':');
+                if (idx < 0) return;
+                const k = decl.slice(0, idx).trim().toLowerCase();
+                const v = decl.slice(idx + 1).trim();
+                if (!k || !v) return;
+                if (k === 'font-weight') {
+                    if (/^(bold|bolder|[6-9]00)$/i.test(v)) bold = true;
+                    return;
+                }
+                if (k === 'font-style') {
+                    if (/^(italic|oblique)/i.test(v)) italic = true;
+                    return;
+                }
+                if (k.startsWith('mso-') || FONT_NOISE_PROP.test(k)) return;
+                kept.push(k + ': ' + v);
+            });
+            if (kept.length) el.setAttribute('style', kept.join('; '));
+            else el.removeAttribute('style');
+            if (bold || italic) wrapEmphasis(el, bold, italic);
+        });
+        // Blogger/Docs stylesheet hooks on inline wrappers carry font rules of their own.
+        root.querySelectorAll('span[class]').forEach(s => s.removeAttribute('class'));
+    }
+
     function cleanInnerHtml(el) {
+        stripFontStyles(el);
         let domChanged = true;
         while (domChanged) {
             domChanged = false;
@@ -394,8 +455,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function wpParagraph(innerHtml, textAlign, paddingLeft, fontSize) {
         let jsonParts = [];
+        // core/paragraph stores alignment in the top-level "align" attribute.
+        // Using style.typography.textAlign makes WP regenerate a <p> without the
+        // has-text-align-* class → block validation fails → "Attempt Recovery".
         if (textAlign && textAlign !== 'left') {
-            jsonParts.push(`"style":{"typography":{"textAlign":"${textAlign}"}}`);
+            jsonParts.push(`"align":"${textAlign}"`);
         }
         if (fontSize) {
             jsonParts.push(`"fontSize":"${fontSize}"`);
@@ -412,10 +476,10 @@ document.addEventListener('DOMContentLoaded', function() {
     function wpHeading(innerHtml, level, textAlign, fontSize) {
         let jsonParts = [];
         if (level !== 2) jsonParts.push(`"level":${level}`);
-        let styleParts = [];
-        if (textAlign && textAlign !== 'left') styleParts.push(`"textAlign":"${textAlign}"`);
-        if (fontSize) styleParts.push(`"fontSize":"${fontSize}"`);
-        if (styleParts.length > 0) jsonParts.push(`"style":{"typography":{${styleParts.join(',')}}}`);
+        // core/heading stores alignment in the top-level "textAlign" attribute;
+        // only fontSize belongs under style.typography.
+        if (textAlign && textAlign !== 'left') jsonParts.push(`"textAlign":"${textAlign}"`);
+        if (fontSize) jsonParts.push(`"style":{"typography":{"fontSize":"${fontSize}"}}`);
         let attrStr = jsonParts.length > 0 ? ' {' + jsonParts.join(',') + '}' : '';
         let classList = ['wp-block-heading'];
         if (textAlign && textAlign !== 'left') classList.push('has-text-align-' + textAlign);
@@ -491,12 +555,17 @@ document.addEventListener('DOMContentLoaded', function() {
             src = src.replace(/=w\d+(-h\d+)?$/, '=s16000');
             src = src.replace(/=s\d+$/, '=s16000');
             const alt = img.getAttribute('alt') || '';
+            const divStyle = div.getAttribute('style') || '';
             const containerStyle = div.innerHTML;
-            let align = '';
+            // Blogger centers images by default (div.separator carries text-align: center).
+            // Only a float / explicit left|right alignment overrides that.
+            let align = 'center';
             let width = '';
             let height = 'auto';
-            if (containerStyle.includes('float: left') || containerStyle.includes('float:left')) {
+            if (/float:\s*left/i.test(containerStyle) || /text-align:\s*left/i.test(divStyle)) {
                 align = 'left';
+            } else if (/float:\s*right/i.test(containerStyle) || /text-align:\s*right/i.test(divStyle)) {
+                align = 'right';
             }
             const imgWidth = img.getAttribute('width');
             if (imgWidth && parseInt(imgWidth) <= 200) {
@@ -721,7 +790,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     blocks.push(wpEmbed(extractYouTubeUrl(src), caption));
                 } else if (img) {
                     stats.images++;
-                    blocks.push(wpImage(img.getAttribute('src') || '', img.getAttribute('alt') || '', caption, '', '', ''));
+                    blocks.push(wpImage(img.getAttribute('src') || '', img.getAttribute('alt') || '', caption, 'center', '', ''));
                 }
                 i++; continue;
             }
@@ -872,7 +941,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 siteName = u.hostname.replace(/^www\./, '');
             } catch (e) { /* leave placeholder */ }
         }
-        return `<!-- wp:paragraph {"className":"has-text-align-justify","style":{"typography":{"textAlign":"justify"}}} -->\n` +
+        return `<!-- wp:paragraph {"align":"justify"} -->\n` +
             `<p class="has-text-align-justify"><strong><span>Nguồn bài viết: <u><a href="${href}">${title}</a></u></span></strong><span>, <em>${siteName}</em>, ${datePart}.</span></p>\n` +
             `<!-- /wp:paragraph -->`;
     }
@@ -1005,13 +1074,13 @@ document.addEventListener('DOMContentLoaded', function() {
         let jsonParts = [];
         let classList = [];
         // Auto-justify normal paragraphs in PTKT style (default behavior for body text)
-        const finalAlign = align === '' || align === 'left' ? 'justify' : align;
-        if (finalAlign === 'justify') {
-            jsonParts.push(`"className":"has-text-align-justify"`);
-            jsonParts.push(`"style":{"typography":{"textAlign":"justify"}}`);
-            classList.push('has-text-align-justify');
-        } else if (finalAlign && finalAlign !== 'left') {
-            jsonParts.push(`"style":{"typography":{"textAlign":"${finalAlign}"}}`);
+        const finalAlign = !align || align === 'left' ? 'justify' : align;
+        // core/paragraph reads the top-level "align" attribute and regenerates
+        // has-text-align-*. Anything else (style.typography.textAlign) leaves the
+        // class unaccounted for → block validation error → "Attempt Recovery",
+        // which silently drops the paragraph (this is what broke image captions).
+        if (finalAlign && finalAlign !== 'left') {
+            jsonParts.push(`"align":"${finalAlign}"`);
             classList.push('has-text-align-' + finalAlign);
         }
         const attrStr = jsonParts.length > 0 ? ' {' + jsonParts.join(',') + '}' : '';
@@ -1024,7 +1093,7 @@ document.addEventListener('DOMContentLoaded', function() {
         let jsonParts = [];
         if (level !== 2) jsonParts.push(`"level":${level}`);
         if (align && align !== 'left') {
-            jsonParts.push(`"style":{"typography":{"textAlign":"${align}"}}`);
+            jsonParts.push(`"textAlign":"${align}"`);
         }
         const attrStr = jsonParts.length > 0 ? ' {' + jsonParts.join(',') + '}' : '';
         let classList = ['wp-block-heading'];
@@ -1329,7 +1398,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function sanitizeInput(rawHtml) {
         // Strip HTML comments (Google Docs/AI Overviews markers like <!--TgQPHd|[]-->, MS Office <!--[if ...]-->, etc.)
-        let cleaned = rawHtml.replace(/<!--[\s\S]*?-->/g, '');
+        // — but never the <!--more--> marker, which converts into a wp:more block.
+        let cleaned = rawHtml.replace(/<!--[\s\S]*?-->/g, m => /^<!--\s*more\s*-->$/i.test(m) ? m : '');
         // Strip Google Docs copy-service noise attributes that leak into pasted HTML
         cleaned = cleaned.replace(/\s+data-(?:sfc-root|sfc-cb|processed|copy-service-computed-style|subtree)="[^"]*"/g, '');
         cleaned = cleaned.replace(/\s+data-(?:sfc-root|sfc-cb|processed|copy-service-computed-style|subtree)='[^']*'/g, '');
