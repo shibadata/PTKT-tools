@@ -188,7 +188,17 @@
     <button id="copyBtn" class="success" disabled>Copy to Clipboard</button>
 
     <div id="imagesSection" style="display:none; margin-top: 20px;">
-        <h3 style="margin-bottom: 12px; font-size: 16px;">Extracted Images</h3>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; flex-wrap:wrap;">
+            <h3 style="margin:0; font-size: 16px;">Extracted Images</h3>
+            <label style="font-weight:normal; font-size:13px; color:#666; display:flex; align-items:center; gap:6px; cursor:pointer; margin:0;">
+                <input type="checkbox" id="useProxy" checked>
+                Dùng proxy <code>images.weserv.nl</code> khi host chặn CORS
+            </label>
+        </div>
+        <p style="font-size:12px; color:#888; margin:0 0 12px;">
+            Ảnh tải về luôn là JPG hoặc PNG. Nguồn WebP/AVIF sẽ được chuyển sang JPG;
+            nguồn sẵn JPG/PNG giữ nguyên bytes gốc, không nén lại.
+        </p>
         <div id="imagesList" style="border: 1px solid #ddd; border-radius: 4px; padding: 12px; background-color: #fafafa;"></div>
     </div>
 </div>
@@ -1496,41 +1506,112 @@ document.addEventListener('DOMContentLoaded', function() {
         imagesSection.style.display = 'block';
     }
 
-    function downloadImage(url, filename, btn) {
-        const baseName = filename.replace(/\.[^.]+$/, '');
-        const jpgFilename = baseName + '.jpg';
-        btn.textContent = 'Downloading...';
+    // Image hosts are cross-origin. One that does not send
+    // Access-Control-Allow-Origin cannot be read by this page at all: <img> taints
+    // the canvas and fetch rejects. Blogger's CDN sends the header, most
+    // self-hosted WordPress uploads do not — which is why those images could only
+    // ever be opened in a tab. The chain is: direct fetch → proxy → open the tab.
+    const IMAGE_PROXY = 'https://images.weserv.nl/?url=';
+
+    async function fetchImageBlob(url) {
+        try {
+            const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+            if (res.ok) {
+                const blob = await res.blob();
+                if (blob.size > 0) return blob;
+            }
+        } catch (e) { /* CORS or network failure — caller falls back */ }
+        return null;
+    }
+
+    async function fetchImageViaProxy(url) {
+        const target = url.replace(/^https?:\/\//i, '');
+        try {
+            const res = await fetch(IMAGE_PROXY + encodeURIComponent(target), { mode: 'cors' });
+            if (res.ok) {
+                const blob = await res.blob();
+                if (blob.size > 0) return blob;
+            }
+        } catch (e) { /* proxy unreachable — caller falls back */ }
+        return null;
+    }
+
+    async function decodeImage(blob) {
+        if (typeof createImageBitmap === 'function') {
+            try { return await createImageBitmap(blob); } catch (e) { /* try <img> below */ }
+        }
+        return await new Promise((resolve, reject) => {
+            const objUrl = URL.createObjectURL(blob);
+            const im = new Image();
+            im.onload = () => { URL.revokeObjectURL(objUrl); resolve(im); };
+            im.onerror = () => { URL.revokeObjectURL(objUrl); reject(new Error('decode failed')); };
+            im.src = objUrl;
+        });
+    }
+
+    // Always hand back something WordPress accepts. JPG/PNG are saved byte for
+    // byte (no needless re-encode); WebP/AVIF/GIF are transcoded to JPG on white.
+    async function toJpgOrPng(blob) {
+        const type = (blob.type || '').toLowerCase();
+        if (type === 'image/jpeg') return { blob: blob, ext: 'jpg' };
+        if (type === 'image/png') return { blob: blob, ext: 'png' };
+        const bmp = await decodeImage(blob);
+        const canvas = document.createElement('canvas');
+        canvas.width = bmp.width || bmp.naturalWidth;
+        canvas.height = bmp.height || bmp.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bmp, 0, 0);
+        if (bmp.close) bmp.close();
+        const out = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.92));
+        if (!out) throw new Error('encode failed');
+        return { blob: out, ext: 'jpg' };
+    }
+
+    function saveBlob(blob, filename) {
+        const objUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+    }
+
+    async function downloadImage(url, filename, btn) {
+        const baseName = filename.replace(/\.[^.]+$/, '') || 'image';
+        const useProxy = document.getElementById('useProxy');
         btn.disabled = true;
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = function() {
-            const canvas = document.createElement('canvas');
-            canvas.width = img.naturalWidth;
-            canvas.height = img.naturalHeight;
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0);
-            canvas.toBlob(function(blob) {
-                const blobUrl = URL.createObjectURL(blob);
-                const link = document.createElement('a');
-                link.href = blobUrl;
-                link.download = jpgFilename;
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                URL.revokeObjectURL(blobUrl);
-                btn.textContent = 'Download';
-                btn.disabled = false;
-            }, 'image/jpeg', 0.92);
-        };
-        img.onerror = function() {
-            // CORS blocked — fall back to opening in new tab
-            btn.textContent = 'Download';
-            btn.disabled = false;
+        const reset = (label, ms) => setTimeout(() => { btn.textContent = label; btn.disabled = false; }, ms);
+        try {
+            btn.textContent = 'Đang tải...';
+            let blob = await fetchImageBlob(url);
+            let viaProxy = false;
+            if (!blob && useProxy && useProxy.checked) {
+                btn.textContent = 'Thử proxy...';
+                blob = await fetchImageViaProxy(url);
+                viaProxy = !!blob;
+            }
+            if (!blob) {
+                // Nothing could read the bytes; opening the tab at least lets the
+                // user save it by hand.
+                btn.textContent = 'Bị chặn — mở tab';
+                window.open(url, '_blank');
+                reset('Download', 2500);
+                return;
+            }
+            const result = await toJpgOrPng(blob);
+            saveBlob(result.blob, baseName + '.' + result.ext);
+            btn.textContent = 'Đã tải ' + result.ext.toUpperCase() + (viaProxy ? ' (proxy)' : '');
+            reset('Download', 2000);
+        } catch (e) {
+            console.error(e);
+            btn.textContent = 'Lỗi — mở tab';
             window.open(url, '_blank');
-        };
-        img.src = url;
+            reset('Download', 2500);
+        }
     }
 
     function sanitizeInput(rawHtml) {
