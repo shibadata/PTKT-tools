@@ -501,6 +501,7 @@
             }
             var platform = document.querySelector('input[name="platform"]:checked').value;
             scan = scanHtml(html, manual.entries.concat(linkData), platform, wholeWordEl.checked);
+            scan.existingUrls = existingHrefs(html);
             scan.defaultSel = computeDefault(scan);
             scan.selected = new Set(scan.defaultSel);
 
@@ -651,9 +652,18 @@
         function overlaps(a, b) { return a.start < b.end && b.start < a.end; }
 
         // Same rule as before: JSON order, first free occurrence, one use per URL.
+        // hrefs of links already in the post (e.g. when the tool is run again on its own output).
+        function existingHrefs(html) {
+            var doc = new DOMParser().parseFromString(html, 'text/html');
+            var set = new Set();
+            doc.querySelectorAll('a[href]').forEach(function (a) { set.add(a.getAttribute('href')); });
+            return set;
+        }
+
         function computeDefault(s) {
             var sel = new Set();
-            var usedUrls = new Set();
+            // A URL already linked in the post counts as used: one link per URL.
+            var usedUrls = new Set(s.existingUrls);
             var chosen = [];
             s.groups.forEach(function (g) {
                 if (usedUrls.has(g.url)) return;
@@ -748,6 +758,9 @@
                 var owner = urlOwner[g.url];
                 if (owner && owner.group !== g) {
                     badge.textContent = 'URL đang dùng cho “' + owner.anchor + '”';
+                    badge.style.display = '';
+                } else if (!owner && scan.existingUrls.has(g.url)) {
+                    badge.textContent = 'đã có link sẵn trong bài';
                     badge.style.display = '';
                 } else {
                     badge.style.display = 'none';
