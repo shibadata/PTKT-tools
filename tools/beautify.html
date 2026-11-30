@@ -618,22 +618,36 @@ function processB1(html) {
     const skipTags = /^(img|table|td|tr|th|thead|tbody|tfoot|col|colgroup|caption)$/i;
     const headingTags = /^(h1|h2|h3|h4|h5|h6)$/i;
 
-    // Phase 1: Convert font-weight: bold/700 → <strong>, font-style: italic → <em>
-    html = html.replace(/<span(\s[^>]*?)style="([^"]*)"([^>]*?)>([\s\S]*?)<\/span>/gi, function(m, pre, style, post, content) {
-        let changed = false;
-        if (/font-weight:\s*(bold|700)/i.test(style)) {
-            content = '<strong>' + content + '</strong>';
-            style = style.replace(/font-weight:\s*(bold|700)\s*;?\s*/gi, '');
-            changed = true;
-        }
-        if (/font-style:\s*italic/i.test(style)) {
-            content = '<em>' + content + '</em>';
-            style = style.replace(/font-style:\s*italic\s*;?\s*/gi, '');
-            changed = true;
-        }
-        if (changed) count++;
-        return '<span' + pre + 'style="' + style + '"' + post + '>' + content + '</span>';
-    });
+    // Phase 1 (DOM, so nested spans are handled): font-weight bold → <strong>,
+    // font-style italic → <em>. <b>/<strong> with font-weight normal (Google Docs
+    // wraps every paste in one) is not bold: unwrap it rather than leave a bare <b>.
+    {
+        const doc = new DOMParser().parseFromString('<div id="b1-root">' + html + '</div>', 'text/html');
+        const root = doc.getElementById('b1-root');
+        root.querySelectorAll('b[style], strong[style]').forEach(b => {
+            if (/font-weight:\s*(normal|lighter|[1-4]00)\b/i.test(b.getAttribute('style'))) {
+                while (b.firstChild) b.parentNode.insertBefore(b.firstChild, b);
+                b.remove();
+                count++;
+            }
+        });
+        root.querySelectorAll('span[style]').forEach(span => {
+            let style = span.getAttribute('style');
+            const bold = /font-weight:\s*(bold|bolder|[6-9]00)\b/i.test(style);
+            const italic = /font-style:\s*(italic|oblique)/i.test(style);
+            if (!bold && !italic) return;
+            const wrap = tagName => {
+                const el = doc.createElement(tagName);
+                while (span.firstChild) el.appendChild(span.firstChild);
+                span.appendChild(el);
+            };
+            if (bold) { wrap('strong'); style = style.replace(/font-weight:\s*[^;]*;?\s*/gi, ''); }
+            if (italic) { wrap('em'); style = style.replace(/font-style:\s*[^;]*;?\s*/gi, ''); }
+            span.setAttribute('style', style.trim());
+            count++;
+        });
+        html = root.innerHTML;
+    }
 
     // Phase 2: Strip font-* and layout styles per tag
     html = html.replace(/<(\w+)(\s[^>]*?)style="([^"]*)"([^>]*?)>/gi, function(m, tag, pre, style, post) {
