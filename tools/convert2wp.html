@@ -1232,7 +1232,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const isFootnoteEnd  = /^#_ftnref\d+$/i.test(href);
             if (isFootnoteBody || isFootnoteEnd) {
                 a.setAttribute('style', mergeStyle(existing, 'text-decoration: none'));
-                if (isFootnoteBody) {
+                // Already superscript (link inside <sup>, or <sup> inside the link): don't add another.
+                if (isFootnoteBody && !a.closest('sup') && !a.querySelector('sup')) {
                     const sup = clone.ownerDocument.createElement('sup');
                     a.parentNode.insertBefore(sup, a);
                     sup.appendChild(a);
