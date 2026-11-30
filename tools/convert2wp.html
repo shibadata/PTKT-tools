@@ -970,7 +970,18 @@ document.addEventListener('DOMContentLoaded', function() {
                 i++; continue;
             }
             if (tag === 'p' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
-                // h4–h6 are not used in the PTKT layout: treat as paragraphs instead of dropping them.
+                // h4–h6 are not used in the PTKT layout: a bold paragraph (as Beautify B6 makes
+                // them), so a short label like "Tác giả" gets the usual medium bold style.
+                if (tag !== 'p') {
+                    if (node.textContent.trim() && !node.querySelector('b, strong') &&
+                        !/font-weight:\s*(bold|[6-9]00)/i.test(node.innerHTML)) {
+                        const b = node.ownerDocument.createElement('strong');
+                        while (node.firstChild) b.appendChild(node.firstChild);
+                        node.appendChild(b);
+                    }
+                    // Stays a paragraph even if its text carries a font size (Docs sizes every span).
+                    node.setAttribute('data-no-promote', '');
+                }
                 blocks.push(...processBloggerParagraph(node));
                 i++; continue;
             }
@@ -1058,7 +1069,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const textAlign = getTextAlign(node);
         const paddingLeft = getPaddingLeft(node);
         if (isBoldOnlyParagraph(node)) {
-            if (hasFontSizeInBold(node)) {
+            if (!node.hasAttribute('data-no-promote') && hasFontSizeInBold(node)) {
                 // Title-style paragraph: keep its alignment, and x-large/xx-large → WP "x-large" preset.
                 const bigFont = node.querySelector('span[style*="x-large"]') ? 'x-large' : '';
                 const innerHtml = cleanInnerHtml(node);
