@@ -734,20 +734,19 @@ function processB4(html) {
     html = html.replace(/<span><\/span>/gi, function() { count++; return ''; });
     html = html.replace(/<span\s*>\s*<\/span>/gi, function() { count++; return ''; });
 
-    // 4. Unwrap <span> that has no style and no class (but has content)
-    // Match <span> or <span > (only whitespace attrs remain, no style/class)
-    let prevHtml;
-    do {
-        prevHtml = html;
-        html = html.replace(/<span(?:\s+(?!style|class)[^>]*?)?>([\s\S]*?)<\/span>/gi, function(m, content) {
-            // Ensure tag truly has no style or class
-            const tagMatch = m.match(/^<span([^>]*)>/i);
-            const attrs = tagMatch ? tagMatch[1] : '';
-            if (/style\s*=/i.test(attrs) || /class\s*=/i.test(attrs)) return m;
+    // 4. Unwrap <span> with no style and no class (DOM, so an inner </span> can't end
+    //    the outer span early and spread the inner span's colour over its text).
+    {
+        const doc = new DOMParser().parseFromString('<div id="b4-root">' + html + '</div>', 'text/html');
+        const root = doc.getElementById('b4-root');
+        root.querySelectorAll('span').forEach(span => {
+            if (span.hasAttribute('style') || span.hasAttribute('class')) return;
+            while (span.firstChild) span.parentNode.insertBefore(span.firstChild, span);
+            span.remove();
             count++;
-            return content;
         });
-    } while (html !== prevHtml); // Repeat for nested empty spans
+        html = root.innerHTML;
+    }
 
     return { html, count, label: 'B4 — Dọn element rỗng' };
 }
