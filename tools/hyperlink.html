@@ -216,6 +216,40 @@
             background-color: #1b3a5c;
             color: white;
         }
+        .review-box {
+            border: 1px solid #dadce0;
+            border-radius: 4px;
+            margin-bottom: 16px;
+            display: none;
+            font-size: 13px;
+        }
+        .review-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            background-color: #f8f9fa;
+            border-bottom: 1px solid #dadce0;
+        }
+        .review-toolbar button { margin-right: 0; padding: 5px 10px; font-size: 13px; }
+        .review-count { margin-left: auto; color: #555; }
+        .review-list { max-height: 420px; overflow-y: auto; padding: 4px 12px 8px; }
+        .review-group { padding: 8px 0; border-bottom: 1px solid #eee; }
+        .review-group:last-child { border-bottom: none; }
+        .review-head { font-weight: 600; color: #1b3a5c; margin-bottom: 4px; word-break: break-all; }
+        .review-head .url { font-weight: 400; color: #888; font-size: 12px; }
+        .review-row { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; cursor: pointer; font-weight: 400; font-size: 13px; margin: 0; }
+        .review-row input { margin-top: 3px; flex-shrink: 0; }
+        .review-row .ctx { color: #555; }
+        .review-row mark { background-color: #fde68a; color: #111; padding: 0 1px; border-radius: 2px; }
+        .review-row.checked mark { background-color: #C00000; color: #fff; }
+        .badge { display: inline-block; font-size: 11px; font-weight: 400; padding: 0 5px; border-radius: 3px; margin-left: 4px; background: #e0e7ef; color: #1b3a5c; }
+        .badge.warn { background: #fde8d0; color: #9a4b00; }
+        .review-note { font-size: 12px; color: #b45309; padding: 6px 12px; display: none; }
+        .option-row { display: flex; align-items: center; gap: 6px; font-size: 14px; margin-top: 8px; }
+        .option-row input { margin: 0; }
+        .option-row label { display: inline; margin: 0; font-weight: 400; }
     </style>
 </head>
 <body>
@@ -229,9 +263,11 @@
                 <li>JSON tự động load từ <code>hyperlinks.json</code> cùng thư mục. Nếu không tìm thấy, upload thủ công.</li>
                 <li>Format JSON: <code>[{"anchor": "...", "com": "...", "wp": "..."}]</code> hoặc object/nested</li>
                 <li>Chọn platform: COM hoặc WP</li>
-                <li>Paste HTML vào input, nhấn Process</li>
-                <li>Tool tìm anchor text theo thứ tự JSON, chỉ trong plain text (bỏ qua text đã có link)</li>
-                <li>Mỗi URL chỉ dùng 1 lần — khi URL đã được dùng, tất cả anchor text còn lại cùng URL đó sẽ bị skip</li>
+                <li>Paste HTML vào input, nhấn <strong>Quét</strong></li>
+                <li>Tool liệt kê mọi vị trí khớp anchor text (chỉ trong plain text, bỏ qua text đã có link ngoài PTKT), kèm ngữ cảnh xung quanh</li>
+                <li>Mặc định tick sẵn vị trí đầu tiên của mỗi anchor theo thứ tự JSON. Bỏ tick chỗ khớp sai, hoặc tick vị trí khác cho đúng nghĩa</li>
+                <li>Mỗi URL chỉ dùng 1 lần: tick 1 vị trí sẽ tự bỏ tick vị trí khác cùng URL hoặc bị chồng chữ</li>
+                <li>Nhấn <strong>Điền link</strong> để ra output</li>
                 <li>Link output: màu #C00000, không underline</li>
             </ul>
         </details>
@@ -257,6 +293,10 @@
                 <input type="radio" name="platform" id="platformWP" value="wp">
                 <label for="platformWP">WP</label>
             </div>
+            <div class="option-row">
+                <input type="checkbox" id="wholeWord" checked>
+                <label for="wholeWord">Chỉ khớp nguyên từ (không dính vào giữa từ khác, vd "nobel" trong "nobelium")</label>
+            </div>
         </div>
 
         <hr class="section-divider">
@@ -267,10 +307,23 @@
             <textarea id="inputHtml" placeholder="Paste HTML vao day..."></textarea>
         </div>
 
-        <button class="primary" id="processBtn">Process</button>
+        <button class="primary" id="processBtn">Quét</button>
         <button class="secondary" id="clearBtn">Clear</button>
 
-        <div id="statusMessage" class="status info"></div>
+        <div id="statusMessage" class="status info" style="margin-top:16px;"></div>
+
+        <!-- Review: chọn từ nào sẽ được gắn link -->
+        <div class="review-box" id="reviewBox">
+            <div class="review-toolbar">
+                <strong>Duyệt trước khi điền</strong>
+                <button class="secondary" id="selectDefaultBtn">Chọn mặc định</button>
+                <button class="secondary" id="selectNoneBtn">Bỏ chọn hết</button>
+                <span class="review-count" id="reviewCount"></span>
+                <button class="primary" id="applyBtn">Điền link</button>
+            </div>
+            <div class="review-note" id="reviewNote"></div>
+            <div class="review-list" id="reviewList"></div>
+        </div>
 
         <!-- Report -->
         <div class="report-box" id="reportBox">
@@ -292,21 +345,30 @@
     <script>
     (function () {
         // --- State ---
-        let linkData = [];
+        var linkData = [];
+        var scan = null; // { html, candidates, groups, noUrl, selected:Set, defaultSel:Set }
 
         // --- DOM refs ---
-        const jsonFileInput = document.getElementById('jsonFile');
-        const fileNameEl = document.getElementById('fileName');
-        const jsonPreview = document.getElementById('jsonPreview');
-        const clearJsonBtn = document.getElementById('clearJsonBtn');
-        const inputHtml = document.getElementById('inputHtml');
-        const outputHtml = document.getElementById('outputHtml');
-        const processBtn = document.getElementById('processBtn');
-        const clearBtn = document.getElementById('clearBtn');
-        const copyBtn = document.getElementById('copyBtn');
-        const statusMessage = document.getElementById('statusMessage');
-        const reportBox = document.getElementById('reportBox');
-        const reportContent = document.getElementById('reportContent');
+        var jsonFileInput = document.getElementById('jsonFile');
+        var fileNameEl = document.getElementById('fileName');
+        var jsonPreview = document.getElementById('jsonPreview');
+        var clearJsonBtn = document.getElementById('clearJsonBtn');
+        var inputHtml = document.getElementById('inputHtml');
+        var outputHtml = document.getElementById('outputHtml');
+        var processBtn = document.getElementById('processBtn');
+        var clearBtn = document.getElementById('clearBtn');
+        var copyBtn = document.getElementById('copyBtn');
+        var statusMessage = document.getElementById('statusMessage');
+        var reportBox = document.getElementById('reportBox');
+        var reportContent = document.getElementById('reportContent');
+        var wholeWordEl = document.getElementById('wholeWord');
+        var reviewBox = document.getElementById('reviewBox');
+        var reviewList = document.getElementById('reviewList');
+        var reviewCount = document.getElementById('reviewCount');
+        var reviewNote = document.getElementById('reviewNote');
+        var applyBtn = document.getElementById('applyBtn');
+        var selectDefaultBtn = document.getElementById('selectDefaultBtn');
+        var selectNoneBtn = document.getElementById('selectNoneBtn');
 
         // --- Auto-load hyperlinks.json from same directory ---
         (function autoLoadJson() {
@@ -319,10 +381,10 @@
                     linkData = normalizeJson(parsed);
                     fileNameEl.textContent = 'hyperlinks.json (auto-loaded)';
                     jsonPreview.value = JSON.stringify(linkData, null, 2);
-                    showStatus('Auto-loaded ' + linkData.length + ' entries tu hyperlinks.json', 'success');
+                    showStatus('Auto-loaded ' + linkData.length + ' entries từ hyperlinks.json', 'success');
                 })
                 .catch(function () {
-                    fileNameEl.textContent = 'Chua co file — upload thu cong';
+                    fileNameEl.textContent = 'Chưa có file, upload thủ công';
                 });
         })();
 
@@ -332,8 +394,8 @@
                 return parsed;
             }
             if (typeof parsed === 'object' && parsed !== null) {
-                const firstVal = Object.values(parsed)[0];
-                const isFlat = firstVal && (firstVal.blogger || firstVal.wordpress || firstVal.com || firstVal.wp);
+                var firstVal = Object.values(parsed)[0];
+                var isFlat = firstVal && (firstVal.blogger || firstVal.wordpress || firstVal.com || firstVal.wp);
                 if (isFlat) {
                     return Object.entries(parsed).map(function (pair) {
                         var anchor = pair[0], urls = pair[1];
@@ -361,7 +423,7 @@
                 }
                 return result;
             }
-            throw new Error('JSON phai la array hoac object');
+            throw new Error('JSON phải là array hoặc object');
         }
 
         // --- JSON file upload (fallback) ---
@@ -375,12 +437,13 @@
                     linkData = normalizeJson(parsed);
                     fileNameEl.textContent = file.name;
                     jsonPreview.value = JSON.stringify(linkData, null, 2);
-                    showStatus('Loaded ' + linkData.length + ' entries tu ' + file.name, 'success');
+                    invalidateScan();
+                    showStatus('Loaded ' + linkData.length + ' entries từ ' + file.name, 'success');
                 } catch (err) {
-                    showStatus('Loi parse JSON: ' + err.message, 'error');
+                    showStatus('Lỗi parse JSON: ' + err.message, 'error');
                     linkData = [];
                     jsonPreview.value = '';
-                    fileNameEl.textContent = 'Loi doc file';
+                    fileNameEl.textContent = 'Lỗi đọc file';
                 }
             };
             reader.readAsText(file);
@@ -389,206 +452,356 @@
         clearJsonBtn.addEventListener('click', function () {
             linkData = [];
             jsonPreview.value = '';
-            fileNameEl.textContent = 'Chua co file';
+            fileNameEl.textContent = 'Chưa có file';
             jsonFileInput.value = '';
+            invalidateScan();
             hideStatus();
         });
 
-        // --- Process ---
+        // --- Step 1: scan ---
         processBtn.addEventListener('click', function () {
             if (!linkData.length) {
-                showStatus('Chua load JSON data.', 'error');
+                showStatus('Chưa load JSON data.', 'error');
                 return;
             }
             var html = inputHtml.value;
             if (!html.trim()) {
-                showStatus('Chua co HTML input.', 'error');
+                showStatus('Chưa có HTML input.', 'error');
                 return;
             }
-
             var platform = document.querySelector('input[name="platform"]:checked').value;
-            var result = processHtml(html, linkData, platform);
+            scan = scanHtml(html, linkData, platform, wholeWordEl.checked);
+            scan.defaultSel = computeDefault(scan);
+            scan.selected = new Set(scan.defaultSel);
 
-            outputHtml.value = result.html;
-            copyBtn.disabled = false;
-            renderReport(result.report);
+            outputHtml.value = '';
+            copyBtn.disabled = true;
+            reportBox.style.display = 'none';
+            renderReview();
 
-            var linked = result.report.filter(function (r) { return r.status === 'linked'; }).length;
-            showStatus('Done — ' + linked + ' linked.', 'success');
+            if (!scan.groups.length && !scan.noUrl.length) {
+                reviewBox.style.display = 'none';
+                showStatus('Không tìm thấy anchor text nào trong HTML.', 'info');
+                return;
+            }
+            showStatus('Tìm thấy ' + scan.candidates.length + ' vị trí khớp cho ' + scan.groups.length +
+                ' anchor. Duyệt bên dưới rồi nhấn "Điền link".', 'info');
         });
 
-        // --- Core processing ---
-        function processHtml(html, data, platform) {
-            var usedUrls = new Set();
-            var report = [];
-
-            for (var idx = 0; idx < data.length; idx++) {
-                var entry = data[idx];
-                var anchor = entry.anchor;
-                var url = entry[platform];
-
-                if (!anchor) continue;
-
-                if (url && usedUrls.has(url)) {
-                    report.push({ anchor: anchor, status: 'skipped', reason: 'URL da duoc dung roi' });
-                    continue;
-                }
-
-                var res = insertLink(html, anchor, url || '');
-
-                if (res.found) {
-                    html = res.newHtml;
-                    if (url) usedUrls.add(url);
-                    report.push({ anchor: anchor, linkedText: res.linkedText, status: 'linked', url: url });
-                } else if (res.noUrl) {
-                    report.push({ anchor: anchor, status: 'no-url', reason: 'Tim thay trong PTKT link nhung URL trong JSON bi trong' });
-                } else {
-                    // not found anywhere — skip silently
-                }
-            }
-
-            return { html: html, report: report };
+        // Invalidate the review whenever an input changes after a scan.
+        function invalidateScan() {
+            if (!scan) return;
+            scan = null;
+            reviewBox.style.display = 'none';
+            showStatus('Input đã thay đổi, nhấn "Quét" lại.', 'info');
         }
+        inputHtml.addEventListener('input', invalidateScan);
+        wholeWordEl.addEventListener('change', invalidateScan);
+        document.querySelectorAll('input[name="platform"]').forEach(function (r) {
+            r.addEventListener('change', invalidateScan);
+        });
 
-        function insertLink(html, anchor, url) {
-            var anchorLower = anchor.toLowerCase();
+        // Break the HTML into text runs (text between tags) and note which <a> each run sits in.
+        function getTextRuns(html) {
             var lower = html.toLowerCase();
-
+            var runs = [];
+            var stack = [];
+            var tagRe = /<(\/?)([a-z][a-z0-9]*)/y;
             var i = 0;
-            var insideAnchor = 0;
-            var insidePtktAnchor = false;
-            var ptktAnchorStart = -1;
-
             while (i < html.length) {
                 if (html[i] === '<') {
-                    // Skip HTML comments
-                    if (lower.slice(i, i + 4) === '<!--') {
-                        var commentEnd = html.indexOf('-->', i);
-                        i = commentEnd !== -1 ? commentEnd + 3 : html.length;
+                    if (lower.startsWith('<!--', i)) {
+                        var ce = html.indexOf('-->', i);
+                        i = ce !== -1 ? ce + 3 : html.length;
                         continue;
                     }
-
-                    var tagMatch = lower.slice(i).match(/^<(\/?)([a-z][a-z0-9]*)/);
-                    if (tagMatch) {
-                        var isClose = tagMatch[1] === '/';
-                        var tagName = tagMatch[2];
+                    tagRe.lastIndex = i;
+                    var m = tagRe.exec(lower);
+                    if (m) {
                         var tagEnd = html.indexOf('>', i);
                         if (tagEnd === -1) break;
-
-                        if (tagName === 'a') {
+                        var isClose = m[1] === '/';
+                        var name = m[2];
+                        if (!isClose && (name === 'script' || name === 'style')) {
+                            var closeAt = lower.indexOf('</' + name, tagEnd);
+                            i = closeAt === -1 ? html.length : closeAt;
+                            continue;
+                        }
+                        if (name === 'a') {
                             if (!isClose) {
-                                var fullTag = html.slice(i, tagEnd + 1);
-                                var hrefMatch = fullTag.match(/href="([^"]*)"/i);
-                                var href = hrefMatch ? hrefMatch[1] : '';
-                                if (href.indexOf('phantichkinhte123') !== -1) {
-                                    insidePtktAnchor = true;
-                                    ptktAnchorStart = i;
-                                }
-                                insideAnchor++;
-                            } else {
-                                insideAnchor--;
-                                if (insideAnchor < 0) insideAnchor = 0;
-                                if (insidePtktAnchor && insideAnchor === 0) {
-                                    // closing the ptkt anchor — search for anchor text within it
-                                    var ptktAnchorEnd = tagEnd + 1;
-                                    var innerHtml = html.slice(ptktAnchorStart, ptktAnchorEnd);
-                                    var innerLower = innerHtml.toLowerCase();
-                                    var matchPos = innerLower.indexOf(anchorLower);
-                                    if (matchPos !== -1) {
-                                        var matchedText = innerHtml.slice(matchPos, matchPos + anchor.length);
-                                        if (!url) {
-                                            insidePtktAnchor = false;
-                                            ptktAnchorStart = -1;
-                                            return { newHtml: html, found: false, linkedText: matchedText, noUrl: true };
-                                        }
-                                        // Replace the entire <a>...</a> span
-                                        var innerContent = html.slice(ptktAnchorStart, ptktAnchorEnd);
-                                        var innerBody = innerContent.replace(/^<a[^>]*>/i, '').replace(/<\/a>$/i, '');
-                                        var newTag = '<a href="' + url + '" style="color:#C00000;text-decoration:none;">' + innerBody + '</a>';
-                                        var newHtml = html.slice(0, ptktAnchorStart) + newTag + html.slice(ptktAnchorEnd);
-                                        return { newHtml: newHtml, found: true, linkedText: matchedText };
-                                    }
-                                    insidePtktAnchor = false;
-                                    ptktAnchorStart = -1;
-                                }
+                                var hm = html.slice(i, tagEnd + 1).match(/href\s*=\s*["']([^"']*)["']/i);
+                                var href = hm ? hm[1] : '';
+                                stack.push({ start: i, end: -1, href: href, isPtkt: href.indexOf('phantichkinhte123') !== -1 });
+                            } else if (stack.length) {
+                                stack.pop().end = tagEnd + 1;
                             }
                         }
                         i = tagEnd + 1;
                         continue;
                     }
                 }
-
-                if (insideAnchor === 0) {
-                    var pos = lower.indexOf(anchorLower, i);
-                    if (pos === -1) break;
-
-                    var matchStart = pos;
-                    var matchEnd = pos + anchor.length;
-
-                    var segment = html.slice(i, matchStart);
-                    var lastOpen = segment.lastIndexOf('<');
-                    var lastClose = segment.lastIndexOf('>');
-                    if (lastOpen > lastClose) {
-                        i = matchStart + 1;
-                        continue;
-                    }
-
-                    // Count <a> depth in segment — catches matches inside existing links
-                    var aDepth = 0;
-                    var aOpenStack = [];
-                    var aTagRe = /<(\/?)a[\s>\/]/gi;
-                    var aTagMatch;
-                    while ((aTagMatch = aTagRe.exec(segment)) !== null) {
-                        if (aTagMatch[1] === '/') { if (aOpenStack.length) aOpenStack.pop(); }
-                        else aOpenStack.push(i + aTagMatch.index);
-                    }
-                    aDepth = aOpenStack.length;
-                    if (aDepth > 0) {
-                        // Jump to the first unclosed <a> so tag walker can process it
-                        i = aOpenStack[0];
-                        continue;
-                    }
-
-                    var originalText = html.slice(matchStart, matchEnd);
-                    var linkTag = '<a href="' + url + '" style="color:#C00000;text-decoration:none;">' + originalText + '</a>';
-
-                    var newHtml = html.slice(0, matchStart) + linkTag + html.slice(matchEnd);
-                    return { newHtml: newHtml, found: true, linkedText: originalText };
-                }
-
-                i++;
+                var next = html.indexOf('<', i + 1);
+                if (next === -1) next = html.length;
+                var a = stack.length ? stack[0] : null;
+                if (!a || a.isPtkt) runs.push({ start: i, end: next, a: a });
+                i = next;
             }
-
-            return { newHtml: html, found: false, linkedText: null };
+            return { runs: runs, lower: lower };
         }
 
-        // --- Render report ---
-        function renderReport(report) {
-            var linked = report.filter(function (r) { return r.status === 'linked'; });
-            var noUrl  = report.filter(function (r) { return r.status === 'no-url'; });
+        var WORD_CHAR = /[\p{L}\p{N}_]/u;
 
+        function scanHtml(html, data, platform, wholeWord) {
+            var tr = getTextRuns(html);
+            var lower = tr.lower;
+            var candidates = [];
+            var groups = [];
+            var noUrl = [];
+
+            for (var idx = 0; idx < data.length; idx++) {
+                var entry = data[idx];
+                var anchor = entry.anchor;
+                if (!anchor) continue;
+                var url = entry[platform] || '';
+                var al = anchor.toLowerCase();
+                var found = [];
+                var seenPtkt = {};
+
+                for (var r = 0; r < tr.runs.length; r++) {
+                    var run = tr.runs[r];
+                    var pos = lower.indexOf(al, run.start);
+                    while (pos !== -1 && pos + al.length <= run.end) {
+                        var end = pos + al.length;
+                        var ok = true;
+                        if (wholeWord) {
+                            if (pos > run.start && WORD_CHAR.test(html[pos - 1])) ok = false;
+                            if (end < run.end && WORD_CHAR.test(html[end])) ok = false;
+                        }
+                        if (ok) {
+                            if (run.a) {
+                                // Inside an existing PTKT link: one candidate per link, it replaces the whole <a>.
+                                if (run.a.end !== -1 && !seenPtkt[run.a.start]) {
+                                    seenPtkt[run.a.start] = true;
+                                    found.push({ start: run.a.start, end: run.a.end, matchStart: pos, matchEnd: end, ptkt: true, oldHref: run.a.href });
+                                }
+                            } else {
+                                found.push({ start: pos, end: end, matchStart: pos, matchEnd: end, ptkt: false });
+                            }
+                        }
+                        pos = lower.indexOf(al, pos + 1);
+                    }
+                }
+                if (!found.length) continue;
+                found.sort(function (x, y) { return x.matchStart - y.matchStart; });
+
+                if (!url) {
+                    noUrl.push({ anchor: anchor, count: found.length });
+                    continue;
+                }
+                var group = { entryIdx: idx, anchor: anchor, url: url, items: [] };
+                found.forEach(function (f) {
+                    f.id = candidates.length;
+                    f.anchor = anchor;
+                    f.url = url;
+                    f.group = group;
+                    f.text = html.slice(f.matchStart, f.matchEnd);
+                    candidates.push(f);
+                    group.items.push(f);
+                });
+                groups.push(group);
+            }
+            return { html: html, candidates: candidates, groups: groups, noUrl: noUrl };
+        }
+
+        function overlaps(a, b) { return a.start < b.end && b.start < a.end; }
+
+        // Same rule as before: JSON order, first free occurrence, one use per URL.
+        function computeDefault(s) {
+            var sel = new Set();
+            var usedUrls = new Set();
+            var chosen = [];
+            s.groups.forEach(function (g) {
+                if (usedUrls.has(g.url)) return;
+                for (var k = 0; k < g.items.length; k++) {
+                    var c = g.items[k];
+                    if (chosen.some(function (o) { return overlaps(o, c); })) continue;
+                    sel.add(c.id);
+                    chosen.push(c);
+                    usedUrls.add(g.url);
+                    return;
+                }
+            });
+            return sel;
+        }
+
+        // --- Review UI ---
+        function contextText(fragment, side) {
+            if (side === 'before') {
+                var lt = fragment.indexOf('<'), gt = fragment.indexOf('>');
+                if (gt !== -1 && (lt === -1 || gt < lt)) fragment = fragment.slice(gt + 1);
+            } else {
+                var lastLt = fragment.lastIndexOf('<'), lastGt = fragment.lastIndexOf('>');
+                if (lastLt > lastGt) fragment = fragment.slice(0, lastLt);
+            }
+            fragment = fragment
+                .replace(/<!--[\s\S]*?-->/g, ' ')
+                .replace(/<\/?(p|div|br|li|ul|ol|h\d|tr|td|th|blockquote|figure|figcaption|table)\b[^>]*>/gi, '\u2029')
+                .replace(/<[^>]*>/g, '');
+            // Keep context inside the same paragraph/block.
+            var parts = fragment.split('\u2029');
+            fragment = side === 'before' ? parts[parts.length - 1] : parts[0];
+            var t = document.createElement('textarea');
+            t.innerHTML = fragment;
+            return t.value.replace(/\s+/g, ' ');
+        }
+
+        function snippet(c) {
+            var html = scan.html;
+            var before = contextText(html.slice(Math.max(0, c.matchStart - 500), c.matchStart), 'before');
+            var after = contextText(html.slice(c.matchEnd, c.matchEnd + 500), 'after');
+            var N = 60;
+            before = before.length > N ? '…' + before.slice(-N) : before;
+            after = after.length > N ? after.slice(0, N) + '…' : after;
+            return escHtml(before) + '<mark>' + escHtml(c.text) + '</mark>' + escHtml(after);
+        }
+
+        function renderReview() {
+            var html = '';
+            scan.groups.forEach(function (g, gi) {
+                html += '<div class="review-group">';
+                html += '<div class="review-head">' + escHtml(g.anchor) +
+                    ' <span class="url">→ ' + escHtml(g.url) + '</span>' +
+                    ' <span class="badge warn" data-gnote="' + gi + '" style="display:none"></span></div>';
+                g.items.forEach(function (c) {
+                    html += '<label class="review-row" data-id="' + c.id + '">' +
+                        '<input type="checkbox" data-id="' + c.id + '">' +
+                        '<span class="ctx">' + snippet(c) +
+                        (c.ptkt ? '<span class="badge" title="' + escHtml(c.oldHref) + '">thay link PTKT cũ</span>' : '') +
+                        '</span></label>';
+                });
+                html += '</div>';
+            });
+            if (scan.noUrl.length) {
+                html += '<div class="review-group"><div class="review-head" style="color:#b45309;">⚠ Có trong bài nhưng thiếu URL trong JSON</div>';
+                scan.noUrl.forEach(function (n) {
+                    html += '<div style="color:#b45309;">' + escHtml(n.anchor) + ' (' + n.count + ' vị trí)</div>';
+                });
+                html += '</div>';
+            }
+            reviewList.innerHTML = html;
+            reviewNote.style.display = 'none';
+            reviewBox.style.display = 'block';
+            reviewList.scrollTop = 0;
+            updateReview();
+        }
+
+        function updateReview() {
+            var urlOwner = {};
+            scan.candidates.forEach(function (c) {
+                if (scan.selected.has(c.id)) urlOwner[c.url] = c;
+            });
+            reviewList.querySelectorAll('input[data-id]').forEach(function (cb) {
+                var on = scan.selected.has(+cb.dataset.id);
+                cb.checked = on;
+                cb.parentNode.classList.toggle('checked', on);
+            });
+            scan.groups.forEach(function (g, gi) {
+                var badge = reviewList.querySelector('[data-gnote="' + gi + '"]');
+                var owner = urlOwner[g.url];
+                if (owner && owner.group !== g) {
+                    badge.textContent = 'URL đang dùng cho “' + owner.anchor + '”';
+                    badge.style.display = '';
+                } else {
+                    badge.style.display = 'none';
+                }
+            });
+            var n = scan.selected.size;
+            reviewCount.textContent = n + ' link sẽ được điền';
+            applyBtn.disabled = n === 0;
+        }
+
+        reviewList.addEventListener('change', function (e) {
+            var cb = e.target;
+            if (!cb.dataset || cb.dataset.id === undefined) return;
+            var c = scan.candidates[+cb.dataset.id];
+            var dropped = [];
+            if (cb.checked) {
+                scan.candidates.forEach(function (o) {
+                    if (o === c || !scan.selected.has(o.id)) return;
+                    if (o.url === c.url || overlaps(o, c)) {
+                        scan.selected.delete(o.id);
+                        dropped.push('“' + o.text + '”');
+                    }
+                });
+                scan.selected.add(c.id);
+            } else {
+                scan.selected.delete(c.id);
+            }
+            if (dropped.length) {
+                reviewNote.textContent = 'Đã tự bỏ tick ' + dropped.join(', ') + ' (trùng URL hoặc chồng chữ).';
+                reviewNote.style.display = 'block';
+            } else {
+                reviewNote.style.display = 'none';
+            }
+            updateReview();
+        });
+
+        selectDefaultBtn.addEventListener('click', function () {
+            if (!scan) return;
+            scan.selected = new Set(scan.defaultSel);
+            reviewNote.style.display = 'none';
+            updateReview();
+        });
+        selectNoneBtn.addEventListener('click', function () {
+            if (!scan) return;
+            scan.selected = new Set();
+            reviewNote.style.display = 'none';
+            updateReview();
+        });
+
+        // --- Step 2: apply ---
+        applyBtn.addEventListener('click', function () {
+            if (!scan) return;
+            var picked = scan.candidates.filter(function (c) { return scan.selected.has(c.id); });
+            var html = scan.html;
+            picked.slice().sort(function (a, b) { return b.start - a.start; }).forEach(function (c) {
+                var body;
+                if (c.ptkt) {
+                    body = html.slice(c.start, c.end).replace(/^<a\b[^>]*>/i, '').replace(/<\/a\s*>$/i, '');
+                } else {
+                    body = html.slice(c.start, c.end);
+                }
+                var tag = '<a href="' + c.url + '" style="color:#C00000;text-decoration:none;">' + body + '</a>';
+                html = html.slice(0, c.start) + tag + html.slice(c.end);
+            });
+
+            outputHtml.value = html;
+            copyBtn.disabled = false;
+            renderReport(picked, scan.noUrl);
+            showStatus('Done, ' + picked.length + ' linked.', 'success');
+        });
+
+        // --- Render report ---
+        function renderReport(linked, noUrl) {
             if (!linked.length && !noUrl.length) {
                 reportBox.style.display = 'none';
                 return;
             }
-
             reportBox.style.display = 'block';
             var html = '';
-
             if (linked.length) {
                 html += '<div style="margin-bottom:8px;"><strong class="report-linked">Linked (' + linked.length + ')</strong></div>';
-                for (var i = 0; i < linked.length; i++) {
-                    html += '<div class="report-item report-linked">' + escHtml(linked[i].linkedText || linked[i].anchor) + '</div>';
-                }
+                linked.slice().sort(function (a, b) { return a.matchStart - b.matchStart; }).forEach(function (c) {
+                    html += '<div class="report-item report-linked">' + escHtml(c.text) +
+                        (c.ptkt ? ' <span class="badge">thay link PTKT cũ</span>' : '') + '</div>';
+                });
             }
-
             if (noUrl.length) {
                 html += '<div style="margin-top:10px;margin-bottom:6px;"><strong style="color:#b45309;">⚠ Thiếu URL trong JSON (' + noUrl.length + ')</strong></div>';
-                for (var j = 0; j < noUrl.length; j++) {
-                    html += '<div class="report-item" style="color:#b45309;">' + escHtml(noUrl[j].anchor) + '</div>';
-                }
+                noUrl.forEach(function (n) {
+                    html += '<div class="report-item" style="color:#b45309;">' + escHtml(n.anchor) + '</div>';
+                });
             }
-
             reportContent.innerHTML = html;
         }
 
@@ -606,6 +819,8 @@
             outputHtml.value = '';
             copyBtn.disabled = true;
             reportBox.style.display = 'none';
+            reviewBox.style.display = 'none';
+            scan = null;
             hideStatus();
         });
 
@@ -619,7 +834,7 @@
             statusMessage.style.display = 'none';
         }
         function escHtml(str) {
-            return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+            return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
         }
     })();
     </script>
