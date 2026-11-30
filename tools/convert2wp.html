@@ -480,8 +480,13 @@ document.addEventListener('DOMContentLoaded', function() {
         // endnote-list / footnote-list are class names; they used to be looked for
         // in the style attribute, so this only ever matched via the id fallback.
         const marker = (el.getAttribute('class') || '') + ' ' + (el.getAttribute('style') || '');
-        return marker.includes('endnote-list') || marker.includes('footnote-list') ||
-               el.querySelector('[id^="edn"], [id^="ftn"], [name^="_ftn"], [name^="_edn"]') !== null;
+        if (marker.includes('endnote-list') || marker.includes('footnote-list')) return true;
+        // Only the endnote side counts (_ftn1 / edn1). A body reference (_ftnref1) sits in
+        // ordinary paragraphs, and matching it made a whole wrapper <div> look like the
+        // endnote list, so its headings, images and lists were dropped.
+        const isNote = v => /^_?(ftn|edn)\d+$/i.test(v || '');
+        return Array.from(el.querySelectorAll('[id], [name]'))
+            .some(a => isNote(a.getAttribute('name')) || isNote(a.getAttribute('id')));
     }
 
     function isToggleLabel(node) {
@@ -849,7 +854,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (block) blocks.push(block);
                 i++; continue;
             }
-            if (tag === 'div' && isEndnoteList(node)) {
+            // An endnote list holds only note paragraphs; a div that also has headings,
+            // images, lists or tables is a content wrapper and is walked normally below.
+            if (tag === 'div' && isEndnoteList(node) &&
+                !node.querySelector('h1, h2, h3, h4, h5, h6, ul, ol, table, img, iframe, blockquote')) {
                 processEndnoteList(node, blocks);
                 i++; continue;
             }
