@@ -272,6 +272,7 @@
         <button class="primary" id="btnRun">Chạy Beautify</button>
         <button style="background:#eee; color:#333;" onclick="selectAll()">Chọn tất cả</button>
         <button style="background:#eee; color:#333;" onclick="deselectAll()">Bỏ chọn</button>
+        <button style="background:#eee; color:#333;" id="btnClearInput">Clear input</button>
     </div>
 
     <!-- STATUS -->
@@ -303,6 +304,7 @@
         <button class="primary" data-case="lower">viết thường hết</button>
         <button class="primary" data-case="slug">tao-slug</button>
         <button class="success" id="btnCaseCopy">Copy</button>
+        <button style="background:#eee; color:#333;" id="btnCaseClear">Clear</button>
     </div>
     <p class="case-note">Lưu ý: "Viết hoa đầu câu" chỉ viết hoa chữ đầu mỗi câu và mỗi dòng. Tên riêng (Mỹ, Adam Smith…) sẽ thành chữ thường, cần sửa tay.<br>"tao-slug": bỏ dấu, đ → d, chữ thường, mọi ký tự khác chữ/số thành dấu gạch ngang. Chữ viết tắt có chấm được gộp (A.I. → ai). Nhiều dòng thì mỗi dòng một slug.</p>
 </div>
@@ -1059,6 +1061,18 @@ document.querySelectorAll('[data-case]').forEach(btn => btn.addEventListener('cl
     else if (mode === 'slug') ta.value = ta.value.split('\n').map(toSlug).join('\n');
     else ta.value = toSentenceCase(ta.value);
 }));
+
+// Clear buttons empty their own input box only.
+document.getElementById('btnClearInput').addEventListener('click', function() {
+    const el = document.getElementById('inputHTML');
+    el.value = '';
+    el.focus();
+});
+document.getElementById('btnCaseClear').addEventListener('click', function() {
+    const el = document.getElementById('caseText');
+    el.value = '';
+    el.focus();
+});
 
 document.getElementById('btnCaseCopy').addEventListener('click', function() {
     const ta = document.getElementById('caseText');

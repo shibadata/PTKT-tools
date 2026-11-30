@@ -93,6 +93,13 @@
         button.primary:hover {
             background-color: #142d47;
         }
+        button.secondary {
+            background-color: #f1f3f4;
+            color: #333;
+        }
+        button.secondary:hover {
+            background-color: #e2e5e8;
+        }
         button.success {
             background-color: #c89b3c;
             color: white;
@@ -267,6 +274,7 @@
         </div>
 
         <button id="transformBtn" class="primary">Run</button>
+        <button id="clearInputBtn" class="secondary">Clear input</button>
         <br>
         <br>
 
@@ -297,6 +305,7 @@
                 <textarea id="checkInput" placeholder="Paste linked HTML here..."></textarea>
             </div>
             <button id="checkBtn" class="primary">Check Duplicates</button>
+            <button id="clearCheckBtn" class="secondary">Clear input</button>
             <div id="checkReport"></div>
         </div>
     </div>
@@ -393,6 +402,16 @@
                     showStatus('No matching footnotes found. Check your input and format patterns.');
                     copyBtn.disabled = true;
                 }
+            });
+
+            // Clear buttons empty their input box only.
+            document.getElementById('clearInputBtn').addEventListener('click', function() {
+                inputText.value = '';
+                inputText.focus();
+            });
+            document.getElementById('clearCheckBtn').addEventListener('click', function() {
+                document.getElementById('checkInput').value = '';
+                document.getElementById('checkInput').focus();
             });
 
             // Copy output to clipboard

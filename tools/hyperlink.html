@@ -319,7 +319,7 @@
         </div>
 
         <button class="primary" id="processBtn">Quét</button>
-        <button class="secondary" id="clearBtn">Clear</button>
+        <button class="secondary" id="clearBtn">Clear input</button>
 
         <div id="statusMessage" class="status info" style="margin-top:16px;"></div>
 
@@ -855,15 +855,14 @@
         });
 
         // --- Clear ---
+        // Clear input: empties the HTML box and the manual links; output and report stay.
         clearBtn.addEventListener('click', function () {
             inputHtml.value = '';
             manualLinksEl.value = '';
-            outputHtml.value = '';
-            copyBtn.disabled = true;
-            reportBox.style.display = 'none';
             reviewBox.style.display = 'none';
             scan = null;
             hideStatus();
+            inputHtml.focus();
         });
 
         // --- Helpers ---

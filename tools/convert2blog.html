@@ -81,6 +81,13 @@
         button.primary:hover {
             background-color: #142d47;
         }
+        button.secondary {
+            background-color: #f1f3f4;
+            color: #333;
+        }
+        button.secondary:hover {
+            background-color: #e2e5e8;
+        }
         button.success {
             background-color: #c89b3c;
             color: white;
@@ -129,6 +136,7 @@
     </div>
 
     <button id="transformBtn" class="primary">Convert to Blogger</button>
+    <button id="clearInputBtn" class="secondary">Clear input</button>
 
     <div id="statusMessage" class="status"></div>
 
@@ -500,6 +508,12 @@ document.addEventListener('DOMContentLoaded', function () {
         showStatus('Đã copy!');
         setTimeout(() => { statusMessage.style.display = 'none'; }, 2000);
     });
+});
+// Clear input: empties the input box only, output stays.
+document.getElementById('clearInputBtn').addEventListener('click', function() {
+    const el = document.getElementById('inputText');
+    el.value = '';
+    el.focus();
 });
 </script>
 </body>
