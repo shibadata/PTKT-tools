@@ -317,7 +317,75 @@ document.addEventListener('DOMContentLoaded', function() {
         return '';
     }
 
+    // Typography declarations that are pure Blogger/Docs noise — never carried into WordPress.
+    // (font-weight / font-style are handled separately: promoted to <strong>/<em> so emphasis survives.)
+    const FONT_NOISE_PROP = /^(font|font-family|font-size|font-size-adjust|font-stretch|font-kerning|font-optical-sizing|font-feature-settings|font-variant(-[a-z]+)?|line-height|letter-spacing|word-spacing|text-size-adjust|-webkit-text-size-adjust|-webkit-font-smoothing|-moz-osx-font-smoothing|text-rendering)$/;
+
+    function wrapEmphasis(el, bold, italic) {
+        const doc = el.ownerDocument;
+        let inner = el;
+        if (bold) {
+            const s = doc.createElement('strong');
+            while (el.firstChild) s.appendChild(el.firstChild);
+            el.appendChild(s);
+            inner = s;
+        }
+        if (italic) {
+            const e = doc.createElement('em');
+            while (inner.firstChild) e.appendChild(inner.firstChild);
+            inner.appendChild(e);
+        }
+    }
+
+    // Remove every font instruction from a subtree, on ALL elements (not just spans).
+    // Keeps color, float, padding/margin, text-align, text-decoration.
+    function stripFontStyles(root) {
+        // <font face="..." size="..." color="..."> → span carrying only the color
+        root.querySelectorAll('font').forEach(f => {
+            const color = f.getAttribute('color');
+            const span = f.ownerDocument.createElement('span');
+            if (color) span.setAttribute('style', 'color: ' + color);
+            while (f.firstChild) span.appendChild(f.firstChild);
+            f.replaceWith(span);
+        });
+        root.querySelectorAll('[style]').forEach(el => {
+            const kept = [];
+            let bold = false, italic = false, notBold = false;
+            (el.getAttribute('style') || '').split(';').forEach(decl => {
+                const idx = decl.indexOf(':');
+                if (idx < 0) return;
+                const k = decl.slice(0, idx).trim().toLowerCase();
+                const v = decl.slice(idx + 1).trim();
+                if (!k || !v) return;
+                if (k === 'font-weight') {
+                    if (/^(bold|bolder|[6-9]00)$/i.test(v)) bold = true;
+                    else if (/^(normal|lighter|[1-4]00)$/i.test(v)) notBold = true;
+                    return;
+                }
+                if (k === 'font-style') {
+                    if (/^(italic|oblique)/i.test(v)) italic = true;
+                    return;
+                }
+                if (k.startsWith('mso-') || FONT_NOISE_PROP.test(k)) return;
+                kept.push(k + ': ' + v);
+            });
+            if (kept.length) el.setAttribute('style', kept.join('; '));
+            else el.removeAttribute('style');
+            // <b style="font-weight:normal"> (Google Docs wraps pastes in one) is not bold:
+            // dropping only its style would turn it bold, so drop the tag itself.
+            if (notBold && /^(B|STRONG)$/.test(el.tagName)) {
+                while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+                el.remove();
+                return;
+            }
+            if (bold || italic) wrapEmphasis(el, bold, italic);
+        });
+        // Blogger/Docs stylesheet hooks on inline wrappers carry font rules of their own.
+        root.querySelectorAll('span[class]').forEach(s => s.removeAttribute('class'));
+    }
+
     function cleanInnerHtml(el) {
+        stripFontStyles(el);
         let domChanged = true;
         while (domChanged) {
             domChanged = false;
