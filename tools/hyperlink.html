@@ -250,6 +250,9 @@
         .option-row { display: flex; align-items: center; gap: 6px; font-size: 14px; margin-top: 8px; }
         .option-row input { margin: 0; }
         .option-row label { display: inline; margin: 0; font-weight: 400; }
+            textarea.manual-links { height: 80px; }
+        .manual-note { font-size: 12px; color: #777; margin-top: 4px; }
+        .manual-note.error { color: #c5221f; }
     </style>
 </head>
 <body>
@@ -268,7 +271,7 @@
                 <li>Mặc định tick sẵn vị trí đầu tiên của mỗi anchor theo thứ tự JSON. Bỏ tick chỗ khớp sai, hoặc tick vị trí khác cho đúng nghĩa</li>
                 <li>Chỗ khớp nằm trong tiêu đề (H1–H6, title) mặc định không tick, có nhãn "trong tiêu đề"; muốn link thì tick tay</li>
                 <li>Mỗi URL chỉ dùng 1 lần: tick 1 vị trí sẽ tự bỏ tick vị trí khác cùng URL hoặc bị chồng chữ</li>
-                <li>Nhấn <strong>Điền link</strong> để ra output</li>
+                <li>Nhấn <strong>Gán link</strong> để ra output</li>
                 <li>Link output: màu #C00000, không underline</li>
             </ul>
         </details>
@@ -302,6 +305,13 @@
 
         <hr class="section-divider">
 
+        <!-- Manual links for this post only -->
+        <div class="form-group">
+            <label for="manualLinks">Link thêm cho bài này (tuỳ chọn)</label>
+            <textarea id="manualLinks" class="manual-links" placeholder="Mỗi dòng một link: chữ cần gắn | https://...&#10;vd: hội nghị Asilomar | https://www.nature.com/articles/d41586-025-01009-y"></textarea>
+            <div class="manual-note" id="manualNote">Không lưu vào JSON. Dùng chung cho COM và WP. Được quét trước JSON và hiện trong bảng duyệt với nhãn "thêm tay".</div>
+        </div>
+
         <!-- HTML input -->
         <div class="form-group">
             <label for="inputHtml">Input HTML</label>
@@ -316,11 +326,11 @@
         <!-- Review: chọn từ nào sẽ được gắn link -->
         <div class="review-box" id="reviewBox">
             <div class="review-toolbar">
-                <strong>Duyệt trước khi điền</strong>
+                <strong>Duyệt trước khi gán</strong>
                 <button class="secondary" id="selectDefaultBtn">Chọn mặc định</button>
                 <button class="secondary" id="selectNoneBtn">Bỏ chọn hết</button>
                 <span class="review-count" id="reviewCount"></span>
-                <button class="primary" id="applyBtn">Điền link</button>
+                <button class="primary" id="applyBtn">Gán link</button>
             </div>
             <div class="review-note" id="reviewNote"></div>
             <div class="review-list" id="reviewList"></div>
@@ -363,6 +373,7 @@
         var reportBox = document.getElementById('reportBox');
         var reportContent = document.getElementById('reportContent');
         var wholeWordEl = document.getElementById('wholeWord');
+        var manualLinksEl = document.getElementById('manualLinks');
         var reviewBox = document.getElementById('reviewBox');
         var reviewList = document.getElementById('reviewList');
         var reviewCount = document.getElementById('reviewCount');
@@ -460,8 +471,26 @@
         });
 
         // --- Step 1: scan ---
+        // "text | url" per line (also tab or a plain space before the URL). Returns entries + bad lines.
+        function parseManualLinks(text) {
+            var entries = [], bad = [];
+            text.split('\n').forEach(function (line, i) {
+                if (!line.trim()) return;
+                var m = line.match(/^(.*?)[\s|]*(https?:\/\/\S+)\s*$/);
+                var anchor = m ? m[1].replace(/[\s|\-–:]+$/, '').trim() : '';
+                if (!m || !anchor) { bad.push(i + 1); return; }
+                entries.push({ anchor: anchor, com: m[2], wp: m[2], manual: true });
+            });
+            return { entries: entries, bad: bad };
+        }
+
         processBtn.addEventListener('click', function () {
-            if (!linkData.length) {
+            var manual = parseManualLinks(manualLinksEl.value);
+            if (manual.bad.length) {
+                showStatus('Link thêm: dòng ' + manual.bad.join(', ') + ' sai định dạng. Mỗi dòng là "chữ cần gắn | https://...".', 'error');
+                return;
+            }
+            if (!linkData.length && !manual.entries.length) {
                 showStatus('Chưa load JSON data.', 'error');
                 return;
             }
@@ -471,7 +500,7 @@
                 return;
             }
             var platform = document.querySelector('input[name="platform"]:checked').value;
-            scan = scanHtml(html, linkData, platform, wholeWordEl.checked);
+            scan = scanHtml(html, manual.entries.concat(linkData), platform, wholeWordEl.checked);
             scan.defaultSel = computeDefault(scan);
             scan.selected = new Set(scan.defaultSel);
 
@@ -486,7 +515,7 @@
                 return;
             }
             showStatus('Tìm thấy ' + scan.candidates.length + ' vị trí khớp cho ' + scan.groups.length +
-                ' anchor. Duyệt bên dưới rồi nhấn "Điền link".', 'info');
+                ' anchor. Duyệt bên dưới rồi nhấn "Gán link".', 'info');
         });
 
         // Invalidate the review whenever an input changes after a scan.
@@ -497,6 +526,7 @@
             showStatus('Input đã thay đổi, nhấn "Quét" lại.', 'info');
         }
         inputHtml.addEventListener('input', invalidateScan);
+        manualLinksEl.addEventListener('input', invalidateScan);
         wholeWordEl.addEventListener('change', invalidateScan);
         document.querySelectorAll('input[name="platform"]').forEach(function (r) {
             r.addEventListener('change', invalidateScan);
@@ -603,7 +633,7 @@
                     noUrl.push({ anchor: anchor, count: found.length });
                     continue;
                 }
-                var group = { entryIdx: idx, anchor: anchor, url: url, items: [] };
+                var group = { entryIdx: idx, anchor: anchor, url: url, items: [], manual: !!entry.manual };
                 found.forEach(function (f) {
                     f.id = candidates.length;
                     f.anchor = anchor;
@@ -677,6 +707,7 @@
                 html += '<div class="review-group">';
                 html += '<div class="review-head">' + escHtml(g.anchor) +
                     ' <span class="url">→ ' + escHtml(g.url) + '</span>' +
+                    (g.manual ? ' <span class="badge">thêm tay</span>' : '') +
                     ' <span class="badge warn" data-gnote="' + gi + '" style="display:none"></span></div>';
                 g.items.forEach(function (c) {
                     html += '<label class="review-row" data-id="' + c.id + '">' +
@@ -723,7 +754,7 @@
                 }
             });
             var n = scan.selected.size;
-            reviewCount.textContent = n + ' link sẽ được điền';
+            reviewCount.textContent = n + ' link sẽ được gán';
             applyBtn.disabled = n === 0;
         }
 
@@ -823,6 +854,7 @@
         // --- Clear ---
         clearBtn.addEventListener('click', function () {
             inputHtml.value = '';
+            manualLinksEl.value = '';
             outputHtml.value = '';
             copyBtn.disabled = true;
             reportBox.style.display = 'none';
