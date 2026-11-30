@@ -202,6 +202,45 @@
                 <b>Newline:</b> Sửa lỗi xuống dòng giữa câu trong <code>&lt;p&gt;</code> (Word/Blogger hay chèn <code>\n</code> gây <code>&lt;br&gt;</code> trong WordPress).
             </div>
 
+            <!-- B3 -->
+            <div class="cb-row">
+                <input type="checkbox" id="cbB3">
+                <label for="cbB3">B3 — Xóa element rác (Word, Blogger, Wordpress)</label>
+                <span class="info-btn" onclick="toggleInfo('infoB3')">i</span>
+            </div>
+            <div class="info-panel" id="infoB3">
+                • Xóa class <code>Mso*</code> (MsoNormal, MsoListParagraph...).<br>
+                • Xóa XML namespace tags: <code>&lt;o:p&gt;</code>, <code>&lt;v:*&gt;</code>, <code>&lt;w:*&gt;</code>...<br>
+                • Xóa HTML comments <code>&lt;!-- ... --&gt;</code> — <b>trừ</b> comment WordPress (<code>&lt;!-- wp:... --&gt;</code>) và readmore <code>&lt;!--more--&gt;</code>.<br>
+                • Xóa attribute <code>id</code> trên mọi element.
+            </div>
+
+            <!-- B4 -->
+            <div class="cb-row">
+                <input type="checkbox" id="cbB4">
+                <label for="cbB4">B4 — Dọn element rỗng</label>
+                <span class="info-btn" onclick="toggleInfo('infoB4')">i</span>
+            </div>
+            <div class="info-panel" id="infoB4">
+                • Unwrap <code>&lt;span&gt;</code> không còn style và class (giữ nội dung bên trong).<br>
+                • Xóa attribute <code>style=""</code> rỗng.<br>
+                • Xóa attribute <code>class=""</code> rỗng.<br>
+                • Xóa <code>&lt;span&gt;&lt;/span&gt;</code> hoàn toàn rỗng (không có nội dung).
+            </div>
+
+            <!-- B5 -->
+            <div class="cb-row">
+                <input type="checkbox" id="cbB5">
+                <label for="cbB5">B5 — Xóa background trắng</label>
+                <span class="info-btn" onclick="toggleInfo('infoB5')">i</span>
+            </div>
+            <div class="info-panel" id="infoB5">
+                Xóa các style <code>background</code> / <code>background-color</code> có giá trị trắng hoặc gần trắng:<br>
+                • <code>white</code>, <code>#fff</code>, <code>#ffffff</code><br>
+                • <code>rgb(N, N, N)</code> với mỗi kênh &ge; 250 (ví dụ: <code>rgb(254, 254, 254)</code>)<br>
+                Áp dụng lên mọi inline style. <b>Không</b> xóa background có màu khác.
+            </div>
+
             <!-- B6 -->
             <div class="cb-row">
                 <input type="checkbox" id="cbB6">
@@ -219,45 +258,6 @@
                 • Đoạn chỉ có ảnh: bỏ thẻ bọc, căn giữa. Ảnh do Blogger host được đo kích thước thật và gắn <code>data-original-width/height</code> (cần mạng).<br>
                 • Xóa đoạn trống (chỉ có <code>&lt;br&gt;</code>). Đoạn có <code>&amp;nbsp;</code> được giữ.<br>
                 • Liệt kê ảnh nhúng base64 để tải về và upload lại.
-            </div>
-
-            <!-- B3 -->
-            <div class="cb-row">
-                <input type="checkbox" id="cbB3">
-                <label for="cbB3">B3 — Xóa element rác (Word, Blogger, Wordpress)</label>
-                <span class="info-btn" onclick="toggleInfo('infoB3')">i</span>
-            </div>
-            <div class="info-panel" id="infoB3">
-                • Xóa class <code>Mso*</code> (MsoNormal, MsoListParagraph...).<br>
-                • Xóa XML namespace tags: <code>&lt;o:p&gt;</code>, <code>&lt;v:*&gt;</code>, <code>&lt;w:*&gt;</code>...<br>
-                • Xóa HTML comments <code>&lt;!-- ... --&gt;</code> — <b>trừ</b> comment WordPress (<code>&lt;!-- wp:... --&gt;</code>) và readmore <code>&lt;!--more--&gt;</code>.<br>
-                • Xóa attribute <code>id</code> trên mọi element.
-            </div>
-
-            <!-- B5 -->
-            <div class="cb-row">
-                <input type="checkbox" id="cbB5">
-                <label for="cbB5">B5 — Xóa background trắng</label>
-                <span class="info-btn" onclick="toggleInfo('infoB5')">i</span>
-            </div>
-            <div class="info-panel" id="infoB5">
-                Xóa các style <code>background</code> / <code>background-color</code> có giá trị trắng hoặc gần trắng:<br>
-                • <code>white</code>, <code>#fff</code>, <code>#ffffff</code><br>
-                • <code>rgb(N, N, N)</code> với mỗi kênh &ge; 250 (ví dụ: <code>rgb(254, 254, 254)</code>)<br>
-                Áp dụng lên mọi inline style. <b>Không</b> xóa background có màu khác.
-            </div>
-
-            <!-- B4 -->
-            <div class="cb-row">
-                <input type="checkbox" id="cbB4">
-                <label for="cbB4">B4 — Dọn element rỗng</label>
-                <span class="info-btn" onclick="toggleInfo('infoB4')">i</span>
-            </div>
-            <div class="info-panel" id="infoB4">
-                • Unwrap <code>&lt;span&gt;</code> không còn style và class (giữ nội dung bên trong).<br>
-                • Xóa attribute <code>style=""</code> rỗng.<br>
-                • Xóa attribute <code>class=""</code> rỗng.<br>
-                • Xóa <code>&lt;span&gt;&lt;/span&gt;</code> hoàn toàn rỗng (không có nội dung).
             </div>
         </div>
     </div>
