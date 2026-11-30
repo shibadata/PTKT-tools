@@ -156,7 +156,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const transformBtn = document.getElementById('transformBtn');
     const copyBtn = document.getElementById('copyBtn');
 
-    let stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, more: 0, separators: 0, lists: 0, quotes: 0 };
+    let stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, more: 0, separators: 0, lists: 0, quotes: 0, tables: 0, details: 0, skipped: [] };
 
     function showStatus(msg) {
         statusMessage.textContent = msg;
@@ -190,7 +190,10 @@ document.addEventListener('DOMContentLoaded', function () {
     // ATTRIBUTE HELPERS
     // ========================
     function getTextAlign(attrs) {
-        return (attrs.style && attrs.style.typography && attrs.style.typography.textAlign) || '';
+        // Current format first, then the older top-level attributes (paragraph "align",
+        // heading "textAlign") still found in older posts.
+        return (attrs.style && attrs.style.typography && attrs.style.typography.textAlign) ||
+               attrs.textAlign || (['left', 'center', 'right', 'justify'].includes(attrs.align) ? attrs.align : '') || '';
     }
 
     function wpFontSizeToBlogger(fontSize) {
@@ -445,7 +448,30 @@ document.addEventListener('DOMContentLoaded', function () {
                 return buildQuote(content);
             }
 
+            case 'table': {
+                // Keep the table itself (cells, colspan/rowspan); its caption follows as a paragraph.
+                const doc = new DOMParser().parseFromString(content, 'text/html');
+                const table = doc.querySelector('table');
+                if (!table) return '';
+                const figcaption = doc.querySelector('figcaption');
+                stats.tables++;
+                return '<table border="1" cellpadding="4" cellspacing="0" style="border-collapse: collapse; margin-left: auto; margin-right: auto;">' +
+                    table.innerHTML + '</table>' +
+                    (figcaption && figcaption.textContent.trim() ? buildParagraph(figcaption.innerHTML, 'center') : '');
+            }
+
+            case 'details': {
+                // Blogger renders <details>/<summary> natively.
+                const doc = new DOMParser().parseFromString(content, 'text/html');
+                const det = doc.querySelector('details');
+                if (!det) return '';
+                stats.details++;
+                return det.outerHTML.replace(/<!--[\s\S]*?-->/g, '');
+            }
+
             default:
+                // Anything without a branch is reported, not dropped silently.
+                if (name) stats.skipped.push(name);
                 return '';
         }
     }
@@ -454,7 +480,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // MAIN CONVERT FUNCTION
     // ========================
     function convert(wpHtml) {
-        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, more: 0, separators: 0, lists: 0, quotes: 0 };
+        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, more: 0, separators: 0, lists: 0, quotes: 0, tables: 0, details: 0, skipped: [] };
 
         const blocks = parseWpBlocks(wpHtml);
         let isFirstHeading = true;
@@ -494,8 +520,15 @@ document.addEventListener('DOMContentLoaded', function () {
             if (stats.separators > 0) parts.push(stats.separators + ' separator');
             if (stats.lists > 0) parts.push(stats.lists + ' list');
             if (stats.quotes > 0) parts.push(stats.quotes + ' quote');
+            if (stats.tables > 0) parts.push(stats.tables + ' table');
+            if (stats.details > 0) parts.push(stats.details + ' details');
 
-            showStatus('Convert thành công! Blocks: ' + parts.join(', '));
+            if (stats.skipped.length) {
+                showStatus('⚠️ Bỏ qua block không hỗ trợ: ' + [...new Set(stats.skipped)].join(', ') +
+                    ', kiểm tra lại! (Convert xong: ' + parts.join(', ') + ')');
+            } else {
+                showStatus('Convert thành công! Blocks: ' + parts.join(', '));
+            }
         } catch (e) {
             showStatus('Lỗi: ' + e.message);
             console.error(e);
