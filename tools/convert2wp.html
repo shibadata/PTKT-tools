@@ -163,7 +163,7 @@
         <ul class="instr-wp">
             <li>Heading h1 → h2, giữ level cho h3–h6</li>
             <li>Ảnh → một đoạn chứa URL gốc của ảnh, để m chèn ảnh tay</li>
-            <li>Link → apply PTKT style <code>color: #C00000; text-decoration: underline</code></li>
+            <li>Link nội bộ PTKT → <code>color: #C00000; text-decoration: none</code> (đỏ, không gạch chân); link ngoài → gạch chân</li>
             <li>Text wrap <code>&lt;span style="color: #393939"&gt;</code> (inner color override)</li>
             <li>Drop inline font-size/font-family, giữ color</li>
             <li>text-align justify/center → WP block attrs + class</li>
@@ -1094,7 +1094,8 @@ document.addEventListener('DOMContentLoaded', function() {
     // ================== WORDPRESS → PTKT MODE ===================
     // ============================================================
 
-    const PTKT_LINK_STYLE = 'color: #C00000; text-decoration: underline';
+    // PTKT convention (same as Beautify A3 and Hyperlink): internal links red, no underline.
+    const PTKT_LINK_STYLE = 'color: #C00000; text-decoration: none';
     const PTKT_BODY_COLOR = '#393939';
 
     const VI_MONTHS = ['Tháng Một','Tháng Hai','Tháng Ba','Tháng Tư','Tháng Năm','Tháng Sáu',
