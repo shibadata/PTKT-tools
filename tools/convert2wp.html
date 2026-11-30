@@ -395,8 +395,10 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function isEndnoteList(el) {
-        const style = el.getAttribute('style') || '';
-        return style.includes('endnote-list') || style.includes('footnote-list') ||
+        // endnote-list / footnote-list are class names; they used to be looked for
+        // in the style attribute, so this only ever matched via the id fallback.
+        const marker = (el.getAttribute('class') || '') + ' ' + (el.getAttribute('style') || '');
+        return marker.includes('endnote-list') || marker.includes('footnote-list') ||
                el.querySelector('[id^="edn"], [id^="ftn"], [name^="_ftn"], [name^="_edn"]') !== null;
     }
 
@@ -565,10 +567,17 @@ document.addEventListener('DOMContentLoaded', function() {
         blocks.push(wpSeparator());
         const paragraphs = div.querySelectorAll('p');
         for (const p of paragraphs) {
+            // Unwrap the reference wrapper in the DOM. The old string pass deleted
+            // every </span> in the endnote, which tore open any surrounding
+            // coloured span and produced unbalanced markup.
+            p.querySelectorAll('span[class]').forEach(sp => {
+                if (/endnotereference/i.test(sp.getAttribute('class') || '')) {
+                    while (sp.firstChild) sp.parentNode.insertBefore(sp.firstChild, sp);
+                    sp.remove();
+                }
+            });
             let html = cleanInnerHtml(p);
             if (html.trim()) {
-                html = html.replace(/<span[^>]*class="[^"]*EndnoteReference[^"]*"[^>]*>/gi, '');
-                html = html.replace(/<\/span>/gi, '');
                 html = html.trim();
                 if (html) {
                     stats.footnotes++;
