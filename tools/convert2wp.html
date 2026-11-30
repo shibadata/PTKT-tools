@@ -640,6 +640,24 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function wpMore() { return `<!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->`; }
+
+    // Finds a <!--more--> comment anywhere inside node.
+    function findMoreComment(node) {
+        const w = node.ownerDocument.createTreeWalker(node, NodeFilter.SHOW_COMMENT);
+        for (let c = w.nextNode(); c; c = w.nextNode()) if (c.textContent.trim() === 'more') return c;
+        return null;
+    }
+
+    // Copy of node holding only the content before (or after) a descendant marker.
+    function sliceAround(node, marker, after) {
+        const range = node.ownerDocument.createRange();
+        if (after) { range.setStartAfter(marker); range.setEnd(node, node.childNodes.length); }
+        else { range.setStart(node, 0); range.setEndBefore(marker); }
+        const copy = node.cloneNode(false);
+        copy.appendChild(range.cloneContents());
+        return copy;
+    }
+
     function wpSeparator() { return `<!-- wp:separator -->\n<hr class="wp-block-separator has-alpha-channel-opacity" />\n<!-- /wp:separator -->`; }
     function wpDetails(summary, contentHtml) {
         return `<!-- wp:details -->\n<details class="wp-block-details"><summary>${summary}</summary><!-- wp:paragraph -->\n<p>${contentHtml}</p>\n<!-- /wp:paragraph --></details>\n<!-- /wp:details -->`;
@@ -966,6 +984,15 @@ document.addEventListener('DOMContentLoaded', function() {
     // The old single-return version kept only the first image and dropped the text.
     // Images come first, then the remaining text.
     function processBloggerParagraph(node) {
+        // <!--more--> inside a paragraph (e.g. <p>Mở đầu.<!--more--></p>) used to stay as a
+        // raw comment in the text: split the paragraph there and emit the more block.
+        const more = findMoreComment(node);
+        if (more) {
+            const before = sliceAround(node, more, false);
+            const after = sliceAround(node, more, true);
+            stats.more++;
+            return [...processBloggerParagraph(before), wpMore(), ...processBloggerParagraph(after)];
+        }
         const out = [];
         // Blogger wraps captioned images in table.tr-caption-container.
         node.querySelectorAll('table.tr-caption-container').forEach(t => {
