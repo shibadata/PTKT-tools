@@ -336,7 +336,11 @@
                     return;
                 }
 
-                let transformed = inputText.value;
+                // Existing links and links made in this run are swapped for placeholders, so a later
+                // pass can't match inside them (e.g. endnote "[1]" inside body "<sup>[1]</sup>").
+                const locked = [];
+                const lock = html => { locked.push(html); return '\u0000' + (locked.length - 1) + '\u0000'; };
+                let transformed = inputText.value.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, lock);
                 let bodyMatchCount = 0;
                 let endnoteMatchCount = 0;
                 
@@ -348,7 +352,7 @@
                     // Check if this pattern exists in the text
                     if (transformed.includes(bodySearchPattern)) {
                         // Create the replacement with appropriate links
-                        const bodyReplacement = `<a href="#_ftn${footnoteNum}" name="_ftnref${footnoteNum}">${bodySearchPattern}</a>`;
+                        const bodyReplacement = lock(`<a href="#_ftn${footnoteNum}" name="_ftnref${footnoteNum}">${bodySearchPattern}</a>`);
                         
                         // Use a simple string split and join for replacement to avoid regex issues
                         const bodyParts = transformed.split(bodySearchPattern);
@@ -367,7 +371,7 @@
                     // Check if this pattern exists in the text
                     if (transformed.includes(endnoteSearchPattern)) {
                         // Create the replacement with appropriate links for endnotes
-                        const endnoteReplacement = `<a href="#_ftnref${footnoteNum}" name="_ftn${footnoteNum}">${endnoteSearchPattern}</a>`;
+                        const endnoteReplacement = lock(`<a href="#_ftnref${footnoteNum}" name="_ftn${footnoteNum}">${endnoteSearchPattern}</a>`);
                         
                         // Use a simple string split and join for replacement
                         const endnoteParts = transformed.split(endnoteSearchPattern);
@@ -378,6 +382,7 @@
                     }
                 }
                 
+                transformed = transformed.replace(/\u0000(\d+)\u0000/g, (m, i) => locked[+i]);
                 outputText.value = transformed;
                 
                 const totalMatches = bodyMatchCount + endnoteMatchCount;
