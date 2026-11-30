@@ -593,11 +593,34 @@ document.addEventListener('DOMContentLoaded', function() {
         // Floated images (e.g. author avatar) keep Blogger's small size as-is.
         if (align !== 'center') return wpImage(img.getAttribute('src') || '', alt, caption, align, '', '');
         const src = upgradeBloggerSrc(img.getAttribute('src') || '');
+        // Small on the page (author photo, icon): keep the size it is shown at.
+        const shown = parseInt(img.getAttribute('width'), 10);
+        if (shown && shown <= 200) return wpImage(src, alt, caption, align, shown + 'px', 'auto');
         const ow = parseInt(img.getAttribute('data-original-width') || img.getAttribute('width'), 10);
         const oh = parseInt(img.getAttribute('data-original-height') || img.getAttribute('height'), 10);
         if (!ow || !oh) return wpImage(src, alt, caption, align, '', '');
         const width = Math.min(ow, WP_IMG_MAX_WIDTH) + 'px';
         return wpImage(src, alt, caption, align, width, 'auto', String(ow / oh));
+    }
+
+    // Alignment of an image inside a paragraph: a float (or align=) on the image or on a
+    // wrapper between it and the paragraph wins; otherwise Blogger's default, centre.
+    function imageAlignIn(img, container) {
+        for (let el = img; el && el !== container; el = el.parentElement) {
+            const st = el.getAttribute('style') || '';
+            const al = (el.getAttribute('align') || '').toLowerCase();
+            if (/float:\s*left/i.test(st) || al === 'left') return 'left';
+            if (/float:\s*right/i.test(st) || al === 'right') return 'right';
+        }
+        return 'center';
+    }
+
+    // Removes img and any link/span wrapper left empty by that.
+    function removeImage(img, container) {
+        let el = img;
+        while (el.parentElement && el.parentElement !== container &&
+               el.parentElement.childNodes.length === 1) el = el.parentElement;
+        el.remove();
     }
 
     function wpImage(src, alt, caption, align, width, height, aspectRatio) {
@@ -996,16 +1019,20 @@ document.addEventListener('DOMContentLoaded', function() {
                     const x = td.textContent.trim();
                     if (!caption && x) caption = x;
                 });
-                out.push(bloggerImageBlock(img, '', caption, 'center'));
+                const tAlign = (t.getAttribute('align') || '').toLowerCase();
+                const tStyle = t.getAttribute('style') || '';
+                const align = /float:\s*left/i.test(tStyle) || tAlign === 'left' ? 'left'
+                    : /float:\s*right/i.test(tStyle) || tAlign === 'right' ? 'right' : 'center';
+                out.push(bloggerImageBlock(img, '', caption, align));
                 stats.images++;
             }
             t.remove();
         });
         // Every remaining image, not just the first.
         node.querySelectorAll('img').forEach(img => {
-            out.push(bloggerImageBlock(img, img.getAttribute('alt') || '', '', 'center'));
+            out.push(bloggerImageBlock(img, img.getAttribute('alt') || '', '', imageAlignIn(img, node)));
             stats.images++;
-            img.remove();
+            removeImage(img, node);
         });
         if (!node.textContent.trim()) return out;
 
