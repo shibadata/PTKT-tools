@@ -1317,6 +1317,18 @@ document.addEventListener('DOMContentLoaded', function() {
     function processWpFigure(node, blocks) {
         const img = node.querySelector('img');
         const figcaption = node.querySelector('figcaption');
+        // A figure wrapping an <iframe> is an embed (YouTube etc.); it used to be
+        // dropped entirely because only img/figcaption were looked at.
+        const iframe = node.querySelector('iframe');
+        if (iframe && !img) {
+            const src = iframe.getAttribute('src') || '';
+            if (src) {
+                const caption = figcaption ? processInlineWp(figcaption) : '';
+                blocks.push(wpEmbed(extractYouTubeUrl(src), caption));
+                stats.videos++;
+            }
+            return;
+        }
         if (img) {
             const src = img.getAttribute('src') || '';
             if (src) blocks.push(wpUrlNote(src));
@@ -1357,6 +1369,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 const src = node.getAttribute('src') || '';
                 if (src) blocks.push(wpUrlNote(src));
                 stats.images++;
+                continue;
+            }
+
+            if (tag === 'iframe') {
+                const src = node.getAttribute('src') || '';
+                if (src) { blocks.push(wpEmbed(extractYouTubeUrl(src), '')); stats.videos++; }
                 continue;
             }
 
