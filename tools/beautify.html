@@ -651,6 +651,8 @@ function processB1(html) {
         const isHeading = headingTags.test(tag);
         const original = style;
         let cleaned = style;
+        // Word mso-* properties first, so the rules below can't cut them in half (mso-bidi-font-family → "mso-bidi-")
+        cleaned = cleaned.replace(/(^|;)\s*mso-[^:;]+:[^;]*/gi, '$1').replace(/^[\s;]+/, '');
         // Font cleanup
         cleaned = cleaned.replace(/font-family:\s*[^;]*;?\s*/gi, '');
         if (!isHeading) cleaned = cleaned.replace(/font-size:\s*[^;]*;?\s*/gi, '');
@@ -664,7 +666,7 @@ function processB1(html) {
         cleaned = cleaned.replace(/(^|;)\s*width:\s*[^;]*;?\s*/gi, '$1');
         cleaned = cleaned.replace(/(^|;)\s*height:\s*[^;]*;?\s*/gi, '$1');
         cleaned = cleaned.replace(/line-height:\s*[^;]*;?\s*/gi, '');
-        cleaned = cleaned.trim();
+        cleaned = cleaned.replace(/;(\s*;)+/g, ';').replace(/^[\s;]+/, '').trim();
         if (cleaned !== original.trim()) count++;
         return '<' + tag + pre + 'style="' + cleaned + '"' + post + '>';
     });
@@ -981,7 +983,8 @@ document.getElementById('btnRun').addEventListener('click', async function() {
     }
     renderBase64List(base64Imgs);
 
-    // Output
+    // Output (laid out one block per line; never inside a paragraph)
+    html = formatBlocks(html);
     document.getElementById('outputHTML').value = html;
     document.getElementById('btnCopy').disabled = false;
 
@@ -1002,6 +1005,28 @@ document.getElementById('btnRun').addEventListener('click', async function() {
     msg += '\nPlatform: ' + (platform === 'blogger' ? 'Blogger' : 'WordPress');
     showStatus(msg, 'success');
 });
+
+// ============================================================
+// OUTPUT LAYOUT: one top-level block per line, blank line between
+// ============================================================
+
+const BLOCK_TAGS = /^(P|DIV|H[1-6]|UL|OL|TABLE|BLOCKQUOTE|FIGURE|HR|PRE|SECTION|DL)$/;
+
+function formatBlocks(html) {
+    const doc = new DOMParser().parseFromString('<div id="fmt-root">' + html + '</div>', 'text/html');
+    const root = doc.getElementById('fmt-root');
+    const chunks = [];
+    let inline = '';
+    const flush = () => { if (inline.trim()) chunks.push(inline.trim()); inline = ''; };
+    root.childNodes.forEach(n => {
+        if (n.nodeType === 1 && BLOCK_TAGS.test(n.tagName)) { flush(); chunks.push(n.outerHTML); }
+        else if (n.nodeType === 8) { flush(); chunks.push('<!--' + n.textContent + '-->'); }
+        else if (n.nodeType === 3) { inline += n.textContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\u00a0/g, '&nbsp;'); }
+        else if (n.nodeType === 1) { inline += n.outerHTML; }
+    });
+    flush();
+    return chunks.join('\n\n');
+}
 
 // ============================================================
 // TEXT CASE
