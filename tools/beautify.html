@@ -859,7 +859,13 @@ function processA2(html) {
     let count = 0;
     const doc = new DOMParser().parseFromString('<div id="a2-root">' + html + '</div>', 'text/html');
     const root = doc.getElementById('a2-root');
-    const isExternal = a => a.hasAttribute('href') && !/phantichkinhte123/i.test(a.getAttribute('href'));
+    // Links to other sites only: not PTKT links, not in-page anchors (#_ftn1 footnotes),
+    // and not links that only wrap an image (Blogger links every image to its file).
+    const isExternal = a => {
+        const href = a.getAttribute('href') || '';
+        if (!href || href.startsWith('#') || /phantichkinhte123/i.test(href)) return false;
+        return a.textContent.trim() !== '';
+    };
     // Whitespace-only text nodes don't count; &nbsp; does (an underlined &nbsp; shows as a visible line).
     const significant = el => Array.from(el.childNodes).filter(n => !(n.nodeType === 3 && /^[ \t\r\n]*$/.test(n.textContent)));
 
@@ -871,6 +877,16 @@ function processA2(html) {
         if (kids.length === 1 && kids[0].nodeName === 'A') return;
         unwrapEl(u);
         count++;
+    });
+
+    // 1b. A <u> holding just a footnote anchor or an image link (left by older A2 runs): remove it.
+    root.querySelectorAll('u').forEach(u => {
+        const kids = significant(u);
+        if (kids.length === 1 && kids[0].nodeName === 'A' && kids[0].hasAttribute('href') && !isExternal(kids[0])
+            && !/phantichkinhte123/i.test(kids[0].getAttribute('href'))) {
+            unwrapEl(u);
+            count++;
+        }
     });
 
     // 2. Every external link sits alone in its own <u>.
