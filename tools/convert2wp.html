@@ -149,13 +149,16 @@
         <ul class="instr-blogger">
             <li>Ảnh → WordPress image block (auto canh giữa)</li>
             <li>Video YouTube → WordPress embed block</li>
-            <li>Strip inline styles (font-family, font-size, color, MSO...)</li>
+            <li>Xoá mọi chỉ dẫn font (font-family, font-size, line-height, <code>&lt;font&gt;</code>, MSO...), giữ lại color</li>
+            <li><code>font-weight</code>/<code>font-style</code> → <code>&lt;strong&gt;</code>/<code>&lt;em&gt;</code> (giữ đậm/nghiêng mà không giữ style)</li>
             <li>Giữ padding/margin-left (thụt lùi đoạn)</li>
             <li>Clean link patterns (underline-word → clean link)</li>
             <li>H1 → H2 (tiêu đề đầu tiên: căn giữa, cỡ x-large), bold paragraphs with font-size → H2 (font-size x-large → preset x-large)</li>
             <li>Toggle (checkbox hack) → WordPress details block</li>
             <li><code>&lt;!--more--&gt;</code> → WordPress more block</li>
             <li>Footnote/Endnote: giữ nguyên ID links</li>
+            <li>Bảng → WordPress table block; tiêu đề, list, ảnh nằm trong <code>&lt;div&gt;</code> lồng nhau đều được giữ; h4–h6 → đoạn văn</li>
+            <li>Cảnh báo vàng nếu có khối lạ hoặc khối không convert được (không im lặng bỏ nội dung)</li>
         </ul>
         <ul class="instr-wp">
             <li>Heading h1 → h2, giữ level cho h3–h6</li>
@@ -165,6 +168,7 @@
             <li>Drop inline font-size/font-family, giữ color</li>
             <li>text-align justify/center → WP block attrs + class</li>
             <li>padding-left → preserved as inline style on &lt;p&gt;</li>
+            <li>Bảng → WordPress table block; video (iframe/figure) → embed block</li>
             <li>Append citation block cuối bài</li>
         </ul>
     </details>
@@ -763,6 +767,17 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             if (tag === 'style') { i++; continue; }
             if (tag === 'input') { i++; continue; }
+            if (/^(u|b|strong|i|em|font|sup|sub|small|big|mark|s|strike)$/.test(tag)) {
+                // Inline formatting left loose between blocks (e.g. <u><a>…</a></u> after a
+                // Blogger edit) is ordinary text: keep it, tag included, as a paragraph.
+                if (node.textContent.trim()) {
+                    const wrap = node.ownerDocument.createElement('p');
+                    wrap.appendChild(node.cloneNode(true));
+                    const inner = cleanInnerHtml(wrap);
+                    if (inner.trim()) { stats.paragraphs++; blocks.push(wpParagraph(inner, 'justify', '', '')); }
+                }
+                i++; continue;
+            }
             if (tag === 'hr') { stats.separators++; blocks.push(wpSeparator()); i++; continue; }
             if (tag === 'h1') {
                 const innerHtml = cleanInnerHtml(node);
@@ -814,7 +829,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     const listTag = tag;
                     const blockName = tag === 'ol' ? 'list {"ordered":true}' : 'list';
                     const listClass = 'wp-block-list';
-                    stats.paragraphs++;
+                    stats.lists++;
                     blocks.push(`<!-- wp:${blockName} -->\n<${listTag} class="${listClass}">${listItems}</${listTag}>\n<!-- /wp:list -->`);
                 }
                 i++; continue;
@@ -1563,7 +1578,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const source = getSource();
             const cleanInput = sanitizeInput(inputText.value);
 
-            const dupes = source === 'wp' ? checkDuplicateFootnoteNames(cleanInput) : [];
+            // Duplicate footnote names come from Word/Docs and affect both sources.
+            const dupes = checkDuplicateFootnoteNames(cleanInput);
             const imgUrls = extractImages(cleanInput);
 
             const result = source === 'wp' ? convertWordPress(cleanInput) : convertBlogger(cleanInput);
@@ -1581,8 +1597,14 @@ document.addEventListener('DOMContentLoaded', function() {
             if (stats.tables > 0) parts.push(stats.tables + ' table');
             if (stats.footnotes > 0) parts.push(stats.footnotes + ' footnote');
             if (stats.lists > 0) parts.push(stats.lists + ' list');
-            if (dupes.length > 0) {
-                showStatus('⚠️ Footnote name bị trùng: ' + dupes.join(', ') + ' — kiểm tra lại! (Convert xong: ' + parts.join(', ') + ')', 'warning');
+            // Surface anything the parser had no dedicated branch for, so content
+            // loss shows up at convert time instead of in a published post.
+            const warns = [];
+            if (dupes.length > 0) warns.push('Footnote name bị trùng: ' + dupes.join(', '));
+            if (stats.dropped > 0) warns.push(stats.dropped + ' khối KHÔNG convert được, kiểm tra bài gốc!');
+            if (stats.recovered > 0) warns.push(stats.recovered + ' khối lạ đã giữ lại dạng đoạn văn, soi lại cho chắc');
+            if (warns.length > 0) {
+                showStatus('⚠️ ' + warns.join(' | ') + ' (Convert xong: ' + parts.join(', ') + ')', 'warning');
             } else {
                 showStatus('Convert (' + source + ') thành công! Blocks: ' + parts.join(', '));
             }
