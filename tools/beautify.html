@@ -303,7 +303,7 @@
         <button class="primary" data-case="slug">tao-slug</button>
         <button class="success" id="btnCaseCopy">Copy</button>
     </div>
-    <p class="case-note">Lưu ý: "Viết hoa đầu câu" chỉ viết hoa chữ đầu mỗi câu và mỗi dòng. Tên riêng (Mỹ, Adam Smith…) sẽ thành chữ thường, cần sửa tay.<br>"tao-slug": bỏ dấu, đ → d, chữ thường, mọi ký tự khác chữ/số thành dấu gạch ngang. Nhiều dòng thì mỗi dòng một slug.</p>
+    <p class="case-note">Lưu ý: "Viết hoa đầu câu" chỉ viết hoa chữ đầu mỗi câu và mỗi dòng. Tên riêng (Mỹ, Adam Smith…) sẽ thành chữ thường, cần sửa tay.<br>"tao-slug": bỏ dấu, đ → d, chữ thường, mọi ký tự khác chữ/số thành dấu gạch ngang. Chữ viết tắt có chấm được gộp (A.I. → ai). Nhiều dòng thì mỗi dòng một slug.</p>
 </div>
 
 <script>
@@ -997,6 +997,8 @@ document.getElementById('btnRun').addEventListener('click', async function() {
 // ============================================================
 
 function toSlug(line) {
+    // Dotted abbreviations become one word: A.I. → ai, U.S. → us
+    line = line.replace(/(?<![\p{L}\p{N}])(?:\p{L}\.){2,}/gu, m => m.replace(/\./g, ''));
     return line.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .replace(/đ/g, 'd').replace(/Đ/g, 'D')
         .toLowerCase()
