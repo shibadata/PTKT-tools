@@ -440,7 +440,10 @@ function processB6(html) {
         const obj = parseStyle(el.getAttribute('style'));
         const before = buildStyle(obj);
         if (tag === 'li' && /^none$/i.test(obj['list-style-type'] || '')) el.setAttribute('data-b6-nobullet', '');
-        STYLE_DROP_ALWAYS.forEach(p => delete obj[p]);
+        const floated = /^(left|right)$/i.test(obj['float'] || '');
+        // margin-right is Docs noise on paragraphs, but on a floated element it is the gap
+        // between the image and the text beside it.
+        STYLE_DROP_ALWAYS.forEach(p => { if (!(floated && p === 'margin-right')) delete obj[p]; });
         if (/^baseline$/i.test(obj['vertical-align'] || '')) delete obj['vertical-align'];
         if (/^(0|0pt|0px)$/i.test(obj['margin-top'] || '')) delete obj['margin-top'];
         if (/^(0|0pt|0px)$/i.test(obj['margin-bottom'] || '')) delete obj['margin-bottom'];
@@ -495,6 +498,11 @@ function processB6(html) {
         const imgs = block.querySelectorAll('img');
         if (imgs.length !== 1 || block.textContent.trim()) return;
         const img = imgs[0];
+        // A floated image (Blogger author photo: <a style="float:left"><img></a>) keeps its
+        // wrapper and placement; centring it would move it.
+        for (let el = img; el && el !== block; el = el.parentElement) {
+            if (/float\s*:\s*(left|right)/i.test(el.getAttribute('style') || '')) return;
+        }
         if (img.parentNode !== block) { block.innerHTML = ''; block.appendChild(img); count++; }
         const obj = parseStyle(block.getAttribute('style'));
         if (obj['text-align'] !== 'center') { obj['text-align'] = 'center'; setStyleObj(block, obj); count++; }
