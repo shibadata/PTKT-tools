@@ -240,6 +240,20 @@ function expectKeeps(res, needles, label) {
     expect(/wp:separator/.test(en.out), 'không nhận endnote-list qua class');
 }
 
+// Extra cases, one file per fix in tests/convert2wp-cases/, so a fix and its checks can be
+// reverted together without touching anyone else's. Each file:
+//   export default async ({ convert, expect, expectKeeps }) => { ... };
+{
+    const { readdirSync } = await import('node:fs');
+    const dir = resolve(HERE, 'convert2wp-cases');
+    let files = [];
+    try { files = readdirSync(dir).filter(f => f.endsWith('.mjs')).sort(); } catch { /* no cases */ }
+    for (const f of files) {
+        const mod = await import('file://' + resolve(dir, f));
+        await mod.default({ convert, expect, expectKeeps });
+    }
+}
+
 await browser.close();
 
 if (failures.length) {
