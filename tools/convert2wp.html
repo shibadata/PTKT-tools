@@ -598,7 +598,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function processSeparatorDiv(div) {
         const iframe = div.querySelector('iframe');
-        const img = div.querySelector('img');
+        const imgs = Array.from(div.querySelectorAll('img'));
         const figcaption = div.querySelector('figcaption');
         const caption = figcaption ? cleanInnerHtml(figcaption) : '';
         if (iframe) {
@@ -607,27 +607,26 @@ document.addEventListener('DOMContentLoaded', function() {
             stats.videos++;
             return wpEmbed(ytUrl, caption);
         }
-        if (img) {
-            let src = img.getAttribute('src') || '';
-            src = src.replace(/=w\d+(-h\d+)?$/, '=s16000');
-            src = src.replace(/=s\d+$/, '=s16000');
+        if (!imgs.length) return '';
+        // Blogger centres images by default (div.separator carries text-align: center).
+        // Only a float or an explicit left/right alignment overrides that.
+        const divStyle = div.getAttribute('style') || '';
+        const inner = div.innerHTML;
+        let align = 'center';
+        if (/float:\s*left/i.test(inner) || /text-align:\s*left/i.test(divStyle)) align = 'left';
+        else if (/float:\s*right/i.test(inner) || /text-align:\s*right/i.test(divStyle)) align = 'right';
+        // Every image in the separator, not just the first (e.g. two author photos side by side).
+        return imgs.map((img, i) => {
             const alt = img.getAttribute('alt') || '';
-            const containerStyle = div.innerHTML;
-            let align = '';
-            let width = '';
-            let height = 'auto';
-            if (containerStyle.includes('float: left') || containerStyle.includes('float:left')) {
-                align = 'left';
-            }
-            const imgWidth = img.getAttribute('width');
-            if (imgWidth && parseInt(imgWidth) <= 200) {
-                width = imgWidth + 'px';
-                height = 'auto';
-            }
+            const cap = i === imgs.length - 1 ? caption : '';
             stats.images++;
-            return wpImage(src, alt, caption, align, width, width ? height : '');
-        }
-        return '';
+            const shown = parseInt(img.getAttribute('width'), 10);
+            if (shown && shown <= 200) {
+                // Small on the page (author photo, icon): keep the size it is shown at.
+                return wpImage(upgradeBloggerSrc(img.getAttribute('src') || ''), alt, cap, align, shown + 'px', 'auto');
+            }
+            return bloggerImageBlock(img, alt, cap, align);
+        }).join('\n\n');
     }
 
     function processEndnoteList(div, blocks) {
@@ -847,7 +846,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     blocks.push(wpEmbed(extractYouTubeUrl(src), caption));
                 } else if (img) {
                     stats.images++;
-                    blocks.push(wpImage(img.getAttribute('src') || '', img.getAttribute('alt') || '', caption, '', '', ''));
+                    blocks.push(bloggerImageBlock(img, img.getAttribute('alt') || '', caption, 'center'));
                 }
                 i++; continue;
             }
