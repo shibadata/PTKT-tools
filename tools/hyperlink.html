@@ -586,6 +586,26 @@
         }
 
         var WORD_CHAR = /[\p{L}\p{N}_]/u;
+        // Inline tags that don't end a word: "<b>Keynes</b>ian" is still one word.
+        var INLINE_TAGS_END = /(?:<\/?(?:a|b|strong|i|em|u|span|sup|sub|font|small|mark|s)\b[^>]*>)+$/i;
+        var INLINE_TAGS_START = /^(?:<\/?(?:a|b|strong|i|em|u|span|sup|sub|font|small|mark|s)\b[^>]*>)+/i;
+
+        function charBefore(html, pos) {
+            var head = html.slice(Math.max(0, pos - 300), pos).replace(INLINE_TAGS_END, '');
+            return head.slice(-1);
+        }
+        function charAfter(html, end) {
+            return html.slice(end, end + 300).replace(INLINE_TAGS_START, '').charAt(0);
+        }
+
+        // Anchor as a pattern over raw HTML: a space also matches &nbsp; / U+00A0,
+        // and & also matches its &amp; entity.
+        function anchorRegex(anchor) {
+            var src = anchor.toLowerCase().split(/\s+/).map(function (word) {
+                return word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&(?:amp;)?');
+            }).join('(?:\\s|&nbsp;|&#160;|\u00a0)+');
+            return new RegExp(src, 'g');
+        }
 
         function scanHtml(html, data, platform, wholeWord) {
             var tr = getTextRuns(html);
@@ -599,19 +619,21 @@
                 var anchor = entry.anchor;
                 if (!anchor) continue;
                 var url = entry[platform] || '';
-                var al = anchor.toLowerCase();
+                var re = anchorRegex(anchor);
                 var found = [];
                 var seenPtkt = {};
 
                 for (var r = 0; r < tr.runs.length; r++) {
                     var run = tr.runs[r];
-                    var pos = lower.indexOf(al, run.start);
-                    while (pos !== -1 && pos + al.length <= run.end) {
-                        var end = pos + al.length;
+                    re.lastIndex = run.start;
+                    var m;
+                    while ((m = re.exec(lower)) !== null && m.index + m[0].length <= run.end) {
+                        var pos = m.index;
+                        var end = pos + m[0].length;
                         var ok = true;
                         if (wholeWord) {
-                            if (pos > run.start && WORD_CHAR.test(html[pos - 1])) ok = false;
-                            if (end < run.end && WORD_CHAR.test(html[end])) ok = false;
+                            if (WORD_CHAR.test(charBefore(html, pos))) ok = false;
+                            if (WORD_CHAR.test(charAfter(html, end))) ok = false;
                         }
                         if (ok) {
                             if (run.a) {
@@ -624,7 +646,7 @@
                                 found.push({ start: pos, end: end, matchStart: pos, matchEnd: end, ptkt: false, heading: run.heading });
                             }
                         }
-                        pos = lower.indexOf(al, pos + 1);
+                        re.lastIndex = pos + 1;
                     }
                 }
                 if (!found.length) continue;
@@ -708,7 +730,7 @@
             var N = 60;
             before = before.length > N ? '…' + before.slice(-N) : before;
             after = after.length > N ? after.slice(0, N) + '…' : after;
-            return escHtml(before) + '<mark>' + escHtml(c.text) + '</mark>' + escHtml(after);
+            return escHtml(before) + '<mark>' + escHtml(contextText(c.text, 'after')) + '</mark>' + escHtml(after);
         }
 
         function renderReview() {
@@ -824,8 +846,8 @@
                 }
                 // Same rule as Beautify A2/A3: PTKT links red without underline, other links plain colour, underlined.
                 var tag = /phantichkinhte123/i.test(c.url)
-                    ? '<a href="' + c.url + '" style="color:#C00000;text-decoration:none;">' + body + '</a>'
-                    : '<u><a href="' + c.url + '">' + body + '</a></u>';
+                    ? '<a href="' + escHtml(c.url) + '" style="color:#C00000;text-decoration:none;">' + body + '</a>'
+                    : '<u><a href="' + escHtml(c.url) + '">' + body + '</a></u>';
                 html = html.slice(0, c.start) + tag + html.slice(c.end);
             });
 
