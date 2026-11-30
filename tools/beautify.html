@@ -135,7 +135,7 @@
             <div class="info-panel" id="infoA1">
                 Thêm thuộc tính <code>text-align: justify</code> vào các thẻ <code>&lt;p&gt;</code>.<br>
                 <b>Blogger:</b> Thêm <code>style="text-align: justify;"</code> vào mọi <code>&lt;p&gt;</code> (merge nếu đã có style).<br>
-                <b>WordPress:</b> Chỉ thay <code>&lt;p&gt;</code> thuần (không có attribute nào) thành <code>&lt;p class="has-text-align-justify"&gt;</code>. Đồng thời cập nhật comment <code>&lt;!-- wp:paragraph --&gt;</code> thành <code>&lt;!-- wp:paragraph {"align":"justify"} --&gt;</code>. Không đụng <code>&lt;p&gt;</code> đã có class/style.
+                <b>WordPress:</b> Mỗi block đoạn văn chưa có căn lề → comment thêm <code>"style":{"typography":{"textAlign":"justify"}}</code> và thẻ <code>&lt;p&gt;</code> thêm class <code>has-text-align-justify</code> (đúng định dạng WP hiện tại). Đoạn đã có căn lề giữ nguyên. HTML không có block comment: chỉ đổi <code>&lt;p&gt;</code> thuần.
             </div>
 
             <!-- A2 -->
@@ -798,26 +798,30 @@ function processA1(html, platform) {
             return '<p' + pre + 'style="' + merged + '"' + post + '>';
         });
     } else {
-        // WordPress: only exact <p> → <p class="has-text-align-justify">
+        // WordPress: current block format, comment and markup kept in step (a mismatch is
+        // what makes the editor ask for "Attempt Recovery"):
+        //   <!-- wp:paragraph {"style":{"typography":{"textAlign":"justify"}}} -->
+        //   <p class="has-text-align-justify">
+        // Paragraphs that already declare an alignment are left alone.
+        html = html.replace(/<!--\s*wp:paragraph(?:\s+(\{[\s\S]*?\}))?\s*-->(\s*)<p(\s[^>]*)?>/g, function(m, json, gap, attrs) {
+            let params = {};
+            if (json) { try { params = JSON.parse(json); } catch (e) { return m; } }
+            if (params.align || (params.style && params.style.typography && params.style.typography.textAlign)) return m;
+            params.style = params.style || {};
+            params.style.typography = Object.assign({}, params.style.typography, { textAlign: 'justify' });
+            attrs = attrs || '';
+            if (/\bclass="/i.test(attrs)) {
+                attrs = attrs.replace(/\bclass="([^"]*)"/i, (cm, cls) => 'class="' + (cls ? cls + ' ' : '') + 'has-text-align-justify"');
+            } else {
+                attrs = ' class="has-text-align-justify"' + attrs;
+            }
+            count++;
+            return '<!-- wp:paragraph ' + JSON.stringify(params) + ' -->' + gap + '<p' + attrs + '>';
+        });
+        // Plain HTML without block comments: bare <p> only, as before.
         html = html.replace(/<p>/g, function() {
             count++;
             return '<p class="has-text-align-justify">';
-        });
-        // Also update WP comments: <!-- wp:paragraph --> → <!-- wp:paragraph {"align":"justify"} -->
-        // Case 1: bare comment without params
-        html = html.replace(/<!--\s*wp:paragraph\s*-->/g, function(m) {
-            return '<!-- wp:paragraph {"align":"justify"} -->';
-        });
-        // Case 2: comment with existing params — merge align
-        html = html.replace(/<!--\s*wp:paragraph\s+(\{[^}]*\})\s*-->/g, function(m, json) {
-            try {
-                const params = JSON.parse(json);
-                if (params.align === 'justify') return m;
-                params.align = 'justify';
-                return '<!-- wp:paragraph ' + JSON.stringify(params) + ' -->';
-            } catch (e) {
-                return m;
-            }
         });
     }
 
