@@ -437,7 +437,7 @@ function processB6(html) {
         if (obj['color'] && BLACK_RE.test(obj['color'])) delete obj['color'];
         // Docs "chip" (white text on a coloured box): the box is removed later, so drop both.
         if (obj['color'] && isWhiteBackground(obj['color'])) { delete obj['color']; delete obj['background-color']; }
-        if (tag === 'span' && /^none$/i.test(obj['text-decoration'] || '')) delete obj['text-decoration'];
+        if (tag !== 'a' && /^none$/i.test(obj['text-decoration'] || '')) delete obj['text-decoration'];
         // Inside links, colour/underline come from the link itself (A2/A3), not from Docs spans.
         if (tag !== 'a' && el.closest('a')) { delete obj['color']; delete obj['text-decoration']; }
         if (buildStyle(obj) !== before) { setStyleObj(el, obj); count++; }
