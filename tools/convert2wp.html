@@ -755,17 +755,40 @@ document.addEventListener('DOMContentLoaded', function() {
         return false;
     }
 
+    const INLINE_TAG = /^(a|abbr|b|big|br|cite|code|em|font|i|img|mark|q|s|small|span|strike|strong|sub|sup|u)$/;
+
+    function isInlineNode(n) {
+        if (n.nodeType === 3) return true;
+        return n.nodeType === 1 && INLINE_TAG.test(n.tagName.toLowerCase()) && !hasBlockChild(n);
+    }
+
+    function emitInlineRun(run, blocks) {
+        const doc = run[0].ownerDocument;
+        const holder = doc.createElement('div');
+        run.forEach(n => holder.appendChild(n.cloneNode(true)));
+        holder.innerHTML.split(/(?:<br\s*\/?>\s*){2,}/i).forEach(part => {
+            const p = doc.createElement('p');
+            p.setAttribute('style', 'text-align: justify;');
+            p.innerHTML = part.replace(/^(\s*<br\s*\/?>)+|(<br\s*\/?>\s*)+$/gi, '');
+            if (!p.textContent.trim() && !p.querySelector('img')) return;
+            blocks.push(...processBloggerParagraph(p));
+        });
+    }
+
     // Walks a list of nodes and appends blocks. Recursive, so content nested in
     // <div>s (or unknown containers) is converted instead of silently dropped.
     function processBloggerNodes(children, blocks, state) {
         let i = 0;
         while (i < children.length) {
             const node = children[i];
-            if (node.nodeType === 3) {
-                // Bare text between block elements used to vanish silently.
-                const t = node.textContent.trim();
-                if (t) { stats.paragraphs++; blocks.push(wpParagraph(escText(t), 'justify', '', '')); }
-                i++; continue;
+            if (isInlineNode(node)) {
+                // Text and inline elements outside a <p> (plain text + <br> posts, or a
+                // <u><a>…</a></u> left loose after an edit) form one run, split into
+                // paragraphs at <br><br>, instead of one paragraph per node.
+                const run = [];
+                while (i < children.length && isInlineNode(children[i])) run.push(children[i++]);
+                emitInlineRun(run, blocks);
+                continue;
             }
             if (node.nodeType === 8) {
                 const text = node.textContent.trim();
@@ -782,17 +805,6 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             if (tag === 'style') { i++; continue; }
             if (tag === 'input') { i++; continue; }
-            if (/^(u|b|strong|i|em|font|sup|sub|small|big|mark|s|strike)$/.test(tag)) {
-                // Inline formatting left loose between blocks (e.g. <u><a>…</a></u> after a
-                // Blogger edit) is ordinary text: keep it, tag included, as a paragraph.
-                if (node.textContent.trim()) {
-                    const wrap = node.ownerDocument.createElement('p');
-                    wrap.appendChild(node.cloneNode(true));
-                    const inner = cleanInnerHtml(wrap);
-                    if (inner.trim()) { stats.paragraphs++; blocks.push(wpParagraph(inner, 'justify', '', '')); }
-                }
-                i++; continue;
-            }
             if (tag === 'hr') { stats.separators++; blocks.push(wpSeparator()); i++; continue; }
             if (tag === 'h1') {
                 const innerHtml = cleanInnerHtml(node);
@@ -930,31 +942,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (block) { blocks.push(block); stats.tables++; }
                 i++; continue;
             }
-            if (tag === 'span') {
-                const text = node.textContent.trim();
-                if (text) {
-                    const inner = cleanInnerHtml(node);
-                    if (inner) { stats.paragraphs++; blocks.push(wpParagraph(inner, 'justify', '', '')); }
-                }
-                i++; continue;
-            }
             if (tag === 'iframe') {
                 const src = node.getAttribute('src') || '';
                 if (src) { stats.videos++; blocks.push(wpEmbed(extractYouTubeUrl(src), '')); }
                 i++; continue;
             }
-            if (tag === 'a') {
-                // A bare <a name="..."> anchor carries no content and is skipped,
-                // but a link with text used to be dropped along with it.
-                if (node.textContent.trim()) {
-                    const wrap = node.ownerDocument.createElement('p');
-                    wrap.appendChild(node.cloneNode(true));
-                    const inner = cleanInnerHtml(wrap);
-                    if (inner.trim()) { stats.paragraphs++; blocks.push(wpParagraph(inner, 'justify', '', '')); }
-                }
-                i++; continue;
-            }
-
             // ---- Safety net --------------------------------------------------
             // Anything not named above used to disappear silently. Walk into
             // containers, render leaf content as a paragraph, and count whatever
