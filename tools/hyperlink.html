@@ -266,6 +266,7 @@
                 <li>Paste HTML vào input, nhấn <strong>Quét</strong></li>
                 <li>Tool liệt kê mọi vị trí khớp anchor text (chỉ trong plain text, bỏ qua text đã có link ngoài PTKT), kèm ngữ cảnh xung quanh</li>
                 <li>Mặc định tick sẵn vị trí đầu tiên của mỗi anchor theo thứ tự JSON. Bỏ tick chỗ khớp sai, hoặc tick vị trí khác cho đúng nghĩa</li>
+                <li>Chỗ khớp nằm trong tiêu đề (H1–H6, title) mặc định không tick, có nhãn "trong tiêu đề"; muốn link thì tick tay</li>
                 <li>Mỗi URL chỉ dùng 1 lần: tick 1 vị trí sẽ tự bỏ tick vị trí khác cùng URL hoặc bị chồng chữ</li>
                 <li>Nhấn <strong>Điền link</strong> để ra output</li>
                 <li>Link output: màu #C00000, không underline</li>
@@ -506,6 +507,7 @@
             var lower = html.toLowerCase();
             var runs = [];
             var stack = [];
+            var headingDepth = 0; // inside <h1>-<h6> or <title>
             var tagRe = /<(\/?)([a-z][a-z0-9]*)/y;
             var i = 0;
             while (i < html.length) {
@@ -527,6 +529,9 @@
                             i = closeAt === -1 ? html.length : closeAt;
                             continue;
                         }
+                        if (/^(h[1-6]|title)$/.test(name)) {
+                            headingDepth = Math.max(0, headingDepth + (isClose ? -1 : 1));
+                        }
                         if (name === 'a') {
                             if (!isClose) {
                                 var hm = html.slice(i, tagEnd + 1).match(/href\s*=\s*["']([^"']*)["']/i);
@@ -543,7 +548,7 @@
                 var next = html.indexOf('<', i + 1);
                 if (next === -1) next = html.length;
                 var a = stack.length ? stack[0] : null;
-                if (!a || a.isPtkt) runs.push({ start: i, end: next, a: a });
+                if (!a || a.isPtkt) runs.push({ start: i, end: next, a: a, heading: headingDepth > 0 });
                 i = next;
             }
             return { runs: runs, lower: lower };
@@ -582,10 +587,10 @@
                                 // Inside an existing PTKT link: one candidate per link, it replaces the whole <a>.
                                 if (run.a.end !== -1 && !seenPtkt[run.a.start]) {
                                     seenPtkt[run.a.start] = true;
-                                    found.push({ start: run.a.start, end: run.a.end, matchStart: pos, matchEnd: end, ptkt: true, oldHref: run.a.href });
+                                    found.push({ start: run.a.start, end: run.a.end, matchStart: pos, matchEnd: end, ptkt: true, oldHref: run.a.href, heading: run.heading });
                                 }
                             } else {
-                                found.push({ start: pos, end: end, matchStart: pos, matchEnd: end, ptkt: false });
+                                found.push({ start: pos, end: end, matchStart: pos, matchEnd: end, ptkt: false, heading: run.heading });
                             }
                         }
                         pos = lower.indexOf(al, pos + 1);
@@ -624,6 +629,7 @@
                 if (usedUrls.has(g.url)) return;
                 for (var k = 0; k < g.items.length; k++) {
                     var c = g.items[k];
+                    if (c.heading) continue; // never auto-link inside headings/title
                     if (chosen.some(function (o) { return overlaps(o, c); })) continue;
                     sel.add(c.id);
                     chosen.push(c);
@@ -677,6 +683,7 @@
                         '<input type="checkbox" data-id="' + c.id + '">' +
                         '<span class="ctx">' + snippet(c) +
                         (c.ptkt ? '<span class="badge" title="' + escHtml(c.oldHref) + '">thay link PTKT cũ</span>' : '') +
+                        (c.heading ? '<span class="badge warn">trong tiêu đề</span>' : '') +
                         '</span></label>';
                 });
                 html += '</div>';
