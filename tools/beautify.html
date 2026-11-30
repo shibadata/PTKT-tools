@@ -95,7 +95,9 @@
             color: #c5221f; font-size: 12px; font-weight: 500;
             margin-left: 22px; display: none;
         }
-    </style>
+    .b64-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid #eee; }
+.b64-row img { max-height: 60px; max-width: 90px; border: 1px solid #ddd; }
+</style>
 </head>
 <body>
 <div class="container">
@@ -200,6 +202,25 @@
                 <b>Newline:</b> Sửa lỗi xuống dòng giữa câu trong <code>&lt;p&gt;</code> (Word/Blogger hay chèn <code>\n</code> gây <code>&lt;br&gt;</code> trong WordPress).
             </div>
 
+            <!-- B6 -->
+            <div class="cb-row">
+                <input type="checkbox" id="cbB6">
+                <label for="cbB6">B6 — Dọn rác Google Docs</label>
+                <span class="info-btn" onclick="toggleInfo('infoB6')">i</span>
+            </div>
+            <div class="info-panel" id="infoB6">
+                Dùng cho bài dán từ Google Docs. Chạy trước các bước B khác.<br>
+                • Bỏ thẻ bọc <code>&lt;b id="docs-internal-guid…" style="font-weight:normal"&gt;</code> và attribute <code>dir</code>, <code>role</code>, <code>aria-level</code>, <code>face</code>.<br>
+                • Xóa style rác: <code>white-space</code> (làm chữ không xuống dòng), <code>color: black</code>, <code>vertical-align: baseline</code>, <code>margin: 0pt</code>, <code>margin-right</code>, <code>background: transparent</code>. Chữ trắng trên nền màu (tag) → chữ thường.<br>
+                • Span trong link: bỏ màu và gạch chân của Docs để A2/A3 tự xử lý.<br>
+                • Chỉ số trên/dưới (<code>vertical-align: super/sub</code>) → <code>&lt;sup&gt;</code>/<code>&lt;sub&gt;</code> (số footnote).<br>
+                • <code>&lt;h4&gt;</code>–<code>&lt;h6&gt;</code> → đoạn <code>&lt;p&gt;</code> (giữ in đậm/in nghiêng).<br>
+                • List: bỏ <code>&lt;p&gt;</code> thừa trong <code>&lt;li&gt;</code>; list không có dấu đầu dòng → các đoạn thường.<br>
+                • Đoạn chỉ có ảnh: bỏ thẻ bọc, căn giữa. Ảnh do Blogger host được đo kích thước thật và gắn <code>data-original-width/height</code> (cần mạng).<br>
+                • Xóa đoạn trống (chỉ có <code>&lt;br&gt;</code>). Đoạn có <code>&amp;nbsp;</code> được giữ.<br>
+                • Liệt kê ảnh nhúng base64 để tải về và upload lại.
+            </div>
+
             <!-- B3 -->
             <div class="cb-row">
                 <input type="checkbox" id="cbB3">
@@ -209,7 +230,7 @@
             <div class="info-panel" id="infoB3">
                 • Xóa class <code>Mso*</code> (MsoNormal, MsoListParagraph...).<br>
                 • Xóa XML namespace tags: <code>&lt;o:p&gt;</code>, <code>&lt;v:*&gt;</code>, <code>&lt;w:*&gt;</code>...<br>
-                • Xóa HTML comments <code>&lt;!-- ... --&gt;</code> — <b>trừ</b> comment WordPress (<code>&lt;!-- wp:... --&gt;</code>).<br>
+                • Xóa HTML comments <code>&lt;!-- ... --&gt;</code> — <b>trừ</b> comment WordPress (<code>&lt;!-- wp:... --&gt;</code>) và readmore <code>&lt;!--more--&gt;</code>.<br>
                 • Xóa attribute <code>id</code> trên mọi element.
             </div>
 
@@ -250,6 +271,12 @@
 
     <!-- STATUS -->
     <div class="status-bar" id="statusBar"></div>
+
+    <!-- BASE64 IMAGES -->
+    <div id="base64Box" style="display:none; margin-bottom:16px;">
+        <label>Ảnh nhúng base64 (tải về rồi upload lại lên Blogger, thay vào chỗ ảnh này):</label>
+        <div id="base64List"></div>
+    </div>
 
     <!-- OUTPUT -->
     <div class="form-group">
@@ -344,6 +371,195 @@ function removeFromStyle(styleStr, propsToRemove) {
 // GROUP B: CLEAN
 // ============================================================
 
+
+const BLACK_RE = /^(black|#000|#000000|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\))$/i;
+const STYLE_DROP_ALWAYS = ['white-space', '-webkit-text-decoration-skip', 'text-decoration-skip-ink',
+    'list-style-type', 'padding-inline-start', 'margin-right', 'font-variant'];
+
+function isBloggerHosted(src) {
+    return /^https?:\/\/(blogger\.googleusercontent\.com|\d\.bp\.blogspot\.com)\//i.test(src);
+}
+
+function unwrapEl(el) {
+    while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+    el.remove();
+}
+
+function setStyleObj(el, obj) {
+    const s = buildStyle(obj);
+    if (s) el.setAttribute('style', s); else el.removeAttribute('style');
+}
+
+// Paragraph with no visible content (only whitespace, <br>, empty inline wrappers). &nbsp; counts as content.
+function isBlankBlock(el) {
+    if (el.querySelector('img, iframe, video, table, hr')) return false;
+    return /^[ \t\r\n]*$/.test(el.textContent);
+}
+
+function processB6(html) {
+    let count = 0;
+    const doc = new DOMParser().parseFromString('<div id="b6-root">' + html + '</div>', 'text/html');
+    const root = doc.getElementById('b6-root');
+    const base64Imgs = [];
+
+    // 1. Docs wraps the whole paste in <b id="docs-internal-guid-…" style="font-weight:normal">.
+    root.querySelectorAll('b, strong').forEach(b => {
+        if (/font-weight:\s*(normal|400)/i.test(b.getAttribute('style') || '')) { unwrapEl(b); count++; }
+    });
+
+    // 2. Docs-only attributes.
+    root.querySelectorAll('[dir], [role], [aria-level], [face]').forEach(el => {
+        ['dir', 'role', 'aria-level', 'face'].forEach(a => { if (el.hasAttribute(a)) { el.removeAttribute(a); count++; } });
+    });
+
+    // 3. Superscript/subscript spans → <sup>/<sub> (footnote numbers).
+    root.querySelectorAll('span[style*="vertical-align"]').forEach(span => {
+        const m = (span.getAttribute('style') || '').match(/vertical-align:\s*(super|sub)/i);
+        if (!m) return;
+        const tag = doc.createElement(m[1].toLowerCase() === 'super' ? 'sup' : 'sub');
+        while (span.firstChild) tag.appendChild(span.firstChild);
+        span.replaceWith(tag);
+        count++;
+    });
+
+    // 4. Style junk on every element (images and tables untouched).
+    root.querySelectorAll('[style]').forEach(el => {
+        const tag = el.tagName.toLowerCase();
+        if (/^(img|table|tbody|tr|td|th)$/.test(tag)) return;
+        const obj = parseStyle(el.getAttribute('style'));
+        const before = buildStyle(obj);
+        if (tag === 'li' && /^none$/i.test(obj['list-style-type'] || '')) el.setAttribute('data-b6-nobullet', '');
+        STYLE_DROP_ALWAYS.forEach(p => delete obj[p]);
+        if (/^baseline$/i.test(obj['vertical-align'] || '')) delete obj['vertical-align'];
+        if (/^(0|0pt|0px)$/i.test(obj['margin-top'] || '')) delete obj['margin-top'];
+        if (/^(0|0pt|0px)$/i.test(obj['margin-bottom'] || '')) delete obj['margin-bottom'];
+        if (/^transparent$/i.test(obj['background-color'] || '')) delete obj['background-color'];
+        if (obj['color'] && BLACK_RE.test(obj['color'])) delete obj['color'];
+        // Docs "chip" (white text on a coloured box): the box is removed later, so drop both.
+        if (obj['color'] && isWhiteBackground(obj['color'])) { delete obj['color']; delete obj['background-color']; }
+        if (tag === 'span' && /^none$/i.test(obj['text-decoration'] || '')) delete obj['text-decoration'];
+        // Inside links, colour/underline come from the link itself (A2/A3), not from Docs spans.
+        if (tag !== 'a' && el.closest('a')) { delete obj['color']; delete obj['text-decoration']; }
+        if (buildStyle(obj) !== before) { setStyleObj(el, obj); count++; }
+    });
+
+    // 5. Headings h4–h6 → paragraphs (the PTKT layout only uses h1–h3).
+    root.querySelectorAll('h4, h5, h6').forEach(h => {
+        const p = doc.createElement('p');
+        if (h.getAttribute('style')) p.setAttribute('style', h.getAttribute('style'));
+        while (h.firstChild) p.appendChild(h.firstChild);
+        const hasBold = p.querySelector('b, strong') || /font-weight:\s*(bold|[6-9]00)/i.test(p.innerHTML);
+        if (!hasBold && p.textContent.trim()) {
+            const b = doc.createElement('b');
+            while (p.firstChild) b.appendChild(p.firstChild);
+            p.appendChild(b);
+        }
+        h.replaceWith(p);
+        count++;
+    });
+
+    // 6. Lists: <li><p>…</p></li> → <li>…</li>; bullet-less lists (list-style-type:none) → plain paragraphs.
+    root.querySelectorAll('ul, ol').forEach(list => {
+        const items = Array.from(list.children).filter(c => c.tagName === 'LI');
+        items.forEach(li => {
+            const ps = Array.from(li.children).filter(c => c.tagName === 'P');
+            if (ps.length === 1 && li.children.length === 1) { unwrapEl(ps[0]); count++; }
+        });
+        const noBullets = items.length && items.every(li => li.hasAttribute('data-b6-nobullet'));
+        if (!noBullets) return;
+        items.forEach(li => {
+            if (isBlankBlock(li)) return;
+            const p = doc.createElement('p');
+            while (li.firstChild) p.appendChild(li.firstChild);
+            list.parentNode.insertBefore(p, list);
+        });
+        list.remove();
+        count++;
+    });
+
+    root.querySelectorAll('[data-b6-nobullet]').forEach(li => li.removeAttribute('data-b6-nobullet'));
+
+    // 7. Image-only paragraphs: drop inline wrappers, centre the paragraph.
+    root.querySelectorAll('p, div').forEach(block => {
+        const imgs = block.querySelectorAll('img');
+        if (imgs.length !== 1 || block.textContent.trim()) return;
+        const img = imgs[0];
+        if (img.parentNode !== block) { block.innerHTML = ''; block.appendChild(img); count++; }
+        const obj = parseStyle(block.getAttribute('style'));
+        if (obj['text-align'] !== 'center') { obj['text-align'] = 'center'; setStyleObj(block, obj); count++; }
+    });
+    root.querySelectorAll('img[style]').forEach(img => {
+        if (/^(border[^:]*:\s*[^;]*;?\s*)+$/i.test(img.getAttribute('style').trim())) { img.removeAttribute('style'); count++; }
+    });
+    root.querySelectorAll('img').forEach(img => {
+        const src = img.getAttribute('src') || '';
+        if (/^data:image\//i.test(src)) base64Imgs.push(src);
+    });
+
+    // 8. Blank paragraphs/divs left by Docs (<p><b><br></b></p>, <p></p>).
+    root.querySelectorAll('p, div').forEach(el => {
+        if (el.isConnected && isBlankBlock(el)) { el.remove(); count++; }
+    });
+
+    const warning = base64Imgs.length
+        ? '⚠ ' + base64Imgs.length + ' ảnh nhúng base64 (Blogger không tự upload loại này). Tải về ở danh sách bên dưới rồi upload lại.'
+        : null;
+    return { html: root.innerHTML, count, label: 'B6 — Dọn rác Google Docs', warning, base64Imgs };
+}
+
+// Blogger adds data-original-width/height when it hosts an image; Docs pastes don't have them.
+// Load each Blogger image to read its real size, so convert2wp can size it like a normal upload.
+function measureImage(src, timeoutMs) {
+    return new Promise(resolve => {
+        const im = new Image();
+        const t = setTimeout(() => resolve(null), timeoutMs);
+        im.onload = () => { clearTimeout(t); resolve(im.naturalWidth ? { w: im.naturalWidth, h: im.naturalHeight } : null); };
+        im.onerror = () => { clearTimeout(t); resolve(null); };
+        im.src = src;
+    });
+}
+
+async function addOriginalSizes(html) {
+    const doc = new DOMParser().parseFromString('<div id="b6-root">' + html + '</div>', 'text/html');
+    const root = doc.getElementById('b6-root');
+    const imgs = Array.from(root.querySelectorAll('img')).filter(img =>
+        isBloggerHosted(img.getAttribute('src') || '') && !img.hasAttribute('data-original-width'));
+    if (!imgs.length) return { html, added: 0, failed: 0 };
+    const sizes = await Promise.all(imgs.map(img => measureImage(img.getAttribute('src'), 10000)));
+    let added = 0, failed = 0;
+    imgs.forEach((img, i) => {
+        const s = sizes[i];
+        if (!s) { failed++; return; }
+        img.setAttribute('data-original-width', s.w);
+        img.setAttribute('data-original-height', s.h);
+        added++;
+    });
+    return { html: added ? root.innerHTML : html, added, failed };
+}
+
+function renderBase64List(list) {
+    const box = document.getElementById('base64Box');
+    const wrap = document.getElementById('base64List');
+    if (!list || !list.length) { box.style.display = 'none'; wrap.innerHTML = ''; return; }
+    wrap.innerHTML = '';
+    list.forEach((src, i) => {
+        const ext = (src.match(/^data:image\/(\w+)/i) || [, 'png'])[1].replace('jpeg', 'jpg');
+        const row = document.createElement('div');
+        row.className = 'b64-row';
+        const img = document.createElement('img');
+        img.src = src;
+        const a = document.createElement('a');
+        a.href = src;
+        a.download = 'anh-base64-' + (i + 1) + '.' + ext;
+        a.textContent = 'Tải ảnh ' + (i + 1) + ' (' + Math.round(src.length * 0.75 / 1024) + ' KB)';
+        row.appendChild(img);
+        row.appendChild(a);
+        wrap.appendChild(row);
+    });
+    box.style.display = 'block';
+}
+
+
 function processB3(html) {
     let count = 0;
 
@@ -362,6 +578,7 @@ function processB3(html) {
     // 3. Remove HTML comments EXCEPT wp: comments
     html = html.replace(/<!--([\s\S]*?)-->/g, function(m, content) {
         if (/^\s*\/?\s*wp:/i.test(content)) return m; // keep WP comments
+        if (content.trim() === 'more') return m;         // keep Blogger read-more marker
         count++;
         return '';
     });
@@ -665,7 +882,7 @@ function processA5(html) {
 // MAIN RUN
 // ============================================================
 
-document.getElementById('btnRun').addEventListener('click', function() {
+document.getElementById('btnRun').addEventListener('click', async function() {
     const input = document.getElementById('inputHTML').value;
     if (!input.trim()) {
         showStatus('Chưa có HTML đầu vào.', 'error');
@@ -685,7 +902,12 @@ document.getElementById('btnRun').addEventListener('click', function() {
     let html = input;
     const results = [];
 
-    // ---- GROUP B: CLEAN (B3 → B1 → B2 → B4) ----
+    // ---- GROUP B: CLEAN (B6 → B3 → B1 → B5 → B4) ----
+    const b6 = document.getElementById('cbB6').checked;
+    let base64Imgs = [];
+    if (b6) {
+        const r = processB6(html); html = r.html; results.push(r); base64Imgs = r.base64Imgs;
+    }
     if (document.getElementById('cbB3').checked) {
         const r = processB3(html); html = r.html; results.push(r);
     }
@@ -715,6 +937,18 @@ document.getElementById('btnRun').addEventListener('click', function() {
     if (a5) {
         const r = processA5(html); html = r.html; results.push(r);
     }
+
+    // B6: real image sizes for Blogger-hosted images (async, needs network)
+    if (b6) {
+        showStatus('Đang đo kích thước ảnh…', 'info');
+        const m = await addOriginalSizes(html);
+        html = m.html;
+        if (m.added || m.failed) {
+            results.push({ count: m.added, label: 'B6 — Gắn kích thước gốc cho ảnh',
+                warning: m.failed ? '⚠ Không đo được ' + m.failed + ' ảnh (lỗi mạng?). Ảnh đó sang WP sẽ theo width đang có.' : null });
+        }
+    }
+    renderBase64List(base64Imgs);
 
     // Output
     document.getElementById('outputHTML').value = html;

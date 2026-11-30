@@ -727,7 +727,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 indentWalker(node, 1);
                 i++; continue;
             }
-            if (tag === 'p') {
+            if (tag === 'p' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
+                // h4–h6 are not used in the PTKT layout: treat as paragraphs instead of dropping them.
                 const block = processBloggerParagraph(node);
                 if (block) blocks.push(block);
                 i++; continue;
