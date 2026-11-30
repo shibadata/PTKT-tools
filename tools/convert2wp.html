@@ -104,6 +104,13 @@
         button.success:hover {
             background-color: #a67f2e;
         }
+        button.secondary {
+            background-color: #f1f3f4;
+            color: #333;
+        }
+        button.secondary:hover {
+            background-color: #e2e5e8;
+        }
         button:disabled {
             background-color: #ccc;
             cursor: not-allowed;
@@ -173,6 +180,7 @@
     </div>
 
     <button id="transformBtn" class="primary">Convert to WordPress</button>
+    <button id="clearInputBtn" class="secondary">Clear input</button>
 
     <div id="statusMessage" class="status"></div>
 
@@ -195,6 +203,12 @@ document.addEventListener('DOMContentLoaded', function() {
     const outputText = document.getElementById('outputText');
     const statusMessage = document.getElementById('statusMessage');
     const transformBtn = document.getElementById('transformBtn');
+
+    // Clears the input box only; output, images list and source URL stay as they are.
+    document.getElementById('clearInputBtn').addEventListener('click', function() {
+        inputText.value = '';
+        inputText.focus();
+    });
     const copyBtn = document.getElementById('copyBtn');
     const inputLabel = document.getElementById('inputLabel');
     const instrBlogger = document.querySelector('.instr-blogger');
