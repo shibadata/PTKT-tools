@@ -272,7 +272,7 @@
                 <li>Chỗ khớp nằm trong tiêu đề (H1–H6, title) mặc định không tick, có nhãn "trong tiêu đề"; muốn link thì tick tay</li>
                 <li>Mỗi URL chỉ dùng 1 lần: tick 1 vị trí sẽ tự bỏ tick vị trí khác cùng URL hoặc bị chồng chữ</li>
                 <li>Nhấn <strong>Gán link</strong> để ra output</li>
-                <li>Link output: màu #C00000, không underline</li>
+                <li>Link PTKT: màu #C00000, không gạch chân. Link ngoài (thường là link thêm tay): màu chữ thường, gạch chân như Beautify A2</li>
             </ul>
         </details>
 
@@ -809,7 +809,10 @@
                 } else {
                     body = html.slice(c.start, c.end);
                 }
-                var tag = '<a href="' + c.url + '" style="color:#C00000;text-decoration:none;">' + body + '</a>';
+                // Same rule as Beautify A2/A3: PTKT links red without underline, other links plain colour, underlined.
+                var tag = /phantichkinhte123/i.test(c.url)
+                    ? '<a href="' + c.url + '" style="color:#C00000;text-decoration:none;">' + body + '</a>'
+                    : '<u><a href="' + c.url + '">' + body + '</a></u>';
                 html = html.slice(0, c.start) + tag + html.slice(c.end);
             });
 
