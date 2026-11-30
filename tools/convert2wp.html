@@ -436,6 +436,24 @@ document.addEventListener('DOMContentLoaded', function() {
         return `<!-- wp:heading${attrStr} -->\n<h${level} class="${classList.join(' ')}">${innerHtml}</h${level}>\n<!-- /wp:heading -->`;
     }
 
+    // ---- Escaping ----------------------------------------------------------
+    // Values interpolated into markup come straight from the pasted HTML, so a
+    // caption, alt text or URL containing " or & would otherwise break the attribute
+    // (and fail WordPress block validation → "Attempt Recovery").
+    function escAttr(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function escText(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    // Values placed inside the block-comment JSON must be valid JSON strings.
+    function escJson(s) {
+        return JSON.stringify(String(s == null ? '' : s)).slice(1, -1);
+    }
+
     // Max display width for centered images (matches the WP content width).
     const WP_IMG_MAX_WIDTH = 840;
 
@@ -480,13 +498,13 @@ document.addEventListener('DOMContentLoaded', function() {
             if (height) parts.push('height:' + height);
             imgStyle = ' style="' + parts.join(';') + '"';
         }
-        let imgTag = `<img src="${src}" alt="${alt || ''}"${imgStyle} />`;
+        let imgTag = `<img src="${escAttr(src)}" alt="${escAttr(alt)}"${imgStyle} />`;
         let captionHtml = caption ? `<figcaption class="wp-element-caption">${caption}</figcaption>` : '';
         return `<!-- wp:image${attrStr} -->\n<figure${classStr}>${imgTag}${captionHtml}</figure>\n<!-- /wp:image -->`;
     }
 
     function wpEmbed(url, caption) {
-        let jsonParts = [`"url":"${url}"`];
+        let jsonParts = [`"url":"${escJson(url)}"`];
         if (url.includes('youtu')) {
             jsonParts.push(`"type":"video"`, `"providerNameSlug":"youtube"`, `"responsive":true`,
                 `"className":"wp-embed-aspect-16-9 wp-has-aspect-ratio"`);
@@ -499,7 +517,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         let classStr = ' class="' + classList.join(' ') + '"';
         let captionHtml = caption ? `<figcaption class="wp-element-caption">${caption}</figcaption>` : '';
-        return `<!-- wp:embed${attrStr} -->\n<figure${classStr}><div class="wp-block-embed__wrapper">\n${url}\n</div>${captionHtml}</figure>\n<!-- /wp:embed -->`;
+        return `<!-- wp:embed${attrStr} -->\n<figure${classStr}><div class="wp-block-embed__wrapper">\n${escText(url)}\n</div>${captionHtml}</figure>\n<!-- /wp:embed -->`;
     }
 
     function wpMore() { return `<!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->`; }
@@ -900,7 +918,7 @@ document.addEventListener('DOMContentLoaded', function() {
             } catch (e) { /* leave placeholder */ }
         }
         return `<!-- wp:paragraph {"className":"has-text-align-justify","style":{"typography":{"textAlign":"justify"}}} -->\n` +
-            `<p class="has-text-align-justify"><strong><span>Nguồn bài viết: <u><a href="${href}">${title}</a></u></span></strong><span>, <em>${siteName}</em>, ${datePart}.</span></p>\n` +
+            `<p class="has-text-align-justify"><strong><span>Nguồn bài viết: <u><a href="${escAttr(href)}">${escText(title)}</a></u></span></strong><span>, <em>${escText(siteName)}</em>, ${escText(datePart)}.</span></p>\n` +
             `<!-- /wp:paragraph -->`;
     }
 
@@ -1066,7 +1084,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function wpUrlNote(url) {
-        return `<!-- wp:paragraph -->\n<p>${trimImageUrl(url)}</p>\n<!-- /wp:paragraph -->`;
+        return `<!-- wp:paragraph -->\n<p>${escText(trimImageUrl(url))}</p>\n<!-- /wp:paragraph -->`;
     }
 
     function wpSeparatorWp() {
