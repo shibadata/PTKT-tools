@@ -217,7 +217,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const imagesSection = document.getElementById('imagesSection');
     const imagesList = document.getElementById('imagesList');
 
-    let stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0 };
+    let stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0, tables: 0 };
     let extractedImages = [];
 
     function showStatus(msg, type) {
@@ -476,6 +476,36 @@ document.addEventListener('DOMContentLoaded', function() {
                node.getAttribute('for').startsWith('toggle');
     }
 
+    // core/table — <figure class="wp-block-table"><table>…</table></figure>.
+    // inlineFn renders a cell's content (differs between Blogger and WP mode).
+    function wpTable(node, inlineFn) {
+        const renderRow = (tr) => {
+            const cells = Array.from(tr.children).filter(c => /^(td|th)$/i.test(c.tagName));
+            if (!cells.length) return '';
+            return '<tr>' + cells.map(c => {
+                const tag = c.tagName.toLowerCase();
+                let attrs = '';
+                const cs = c.getAttribute('colspan');
+                const rs = c.getAttribute('rowspan');
+                if (cs && cs !== '1') attrs += ` colspan="${escAttr(cs)}"`;
+                if (rs && rs !== '1') attrs += ` rowspan="${escAttr(rs)}"`;
+                return `<${tag}${attrs}>${inlineFn(c)}</${tag}>`;
+            }).join('') + '</tr>';
+        };
+        const collect = (sel) => Array.from(node.querySelectorAll(':scope > ' + sel + ' > tr'))
+            .map(renderRow).filter(Boolean).join('');
+        const head = collect('thead');
+        const foot = collect('tfoot');
+        const body = collect('tbody') +
+            Array.from(node.children).filter(c => c.tagName === 'TR').map(renderRow).filter(Boolean).join('');
+        if (!head && !body && !foot) return '';
+        let inner = '';
+        if (head) inner += `<thead>${head}</thead>`;
+        if (body) inner += `<tbody>${body}</tbody>`;
+        if (foot) inner += `<tfoot>${foot}</tfoot>`;
+        return `<!-- wp:table -->\n<figure class="wp-block-table"><table>${inner}</table></figure>\n<!-- /wp:table -->`;
+    }
+
     function wpParagraph(innerHtml, textAlign, paddingLeft, fontSize) {
         let jsonParts = [];
         if (textAlign && textAlign !== 'left') {
@@ -682,7 +712,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function convertBlogger(bloggerHtml) {
-        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0 };
+        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0, tables: 0 };
         let html = preClean(bloggerHtml);
         html = cleanLinks(html);
         const parser = new DOMParser();
@@ -848,6 +878,12 @@ document.addEventListener('DOMContentLoaded', function() {
                     stats.images++;
                     blocks.push(bloggerImageBlock(img, img.getAttribute('alt') || '', caption, 'center'));
                 }
+                i++; continue;
+            }
+            if (tag === 'table') {
+                // Plain data table (tr-caption-container image tables are handled above).
+                const block = wpTable(node, cleanInnerHtml);
+                if (block) { blocks.push(block); stats.tables++; }
                 i++; continue;
             }
             if (tag === 'span') {
@@ -1294,6 +1330,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
             if (tag === 'hr') { blocks.push(wpSeparatorWp()); stats.separators++; continue; }
 
+            if (tag === 'table') {
+                // A table used to fall through to the inline handler, which flattened
+                // its rows and cells into a single <p>.
+                const block = wpTable(node, c => wrapBody(processInlineWp(c)));
+                if (block) { blocks.push(block); stats.tables++; }
+                continue;
+            }
+
             if (tag === 'blockquote') { blocks.push(wpQuoteWp(node)); stats.paragraphs++; continue; }
 
             if (tag === 'br') continue;
@@ -1330,7 +1374,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function convertWordPress(rawHtml) {
-        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0 };
+        stats = { headings: 0, paragraphs: 0, images: 0, videos: 0, toggles: 0, more: 0, separators: 0, footnotes: 0, lists: 0, tables: 0 };
         const parser = new DOMParser();
         const doc = parser.parseFromString(rawHtml, 'text/html');
         const root = findContentRoot(doc);
@@ -1478,6 +1522,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (stats.toggles > 0) parts.push(stats.toggles + ' toggle');
             if (stats.more > 0) parts.push(stats.more + ' more');
             if (stats.separators > 0) parts.push(stats.separators + ' separator');
+            if (stats.tables > 0) parts.push(stats.tables + ' table');
             if (stats.footnotes > 0) parts.push(stats.footnotes + ' footnote');
             if (stats.lists > 0) parts.push(stats.lists + ' list');
             if (dupes.length > 0) {
