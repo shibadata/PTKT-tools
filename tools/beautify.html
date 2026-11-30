@@ -146,6 +146,7 @@
             </div>
             <div class="info-panel" id="infoA2">
                 Tìm tất cả <code>&lt;a&gt;</code> có href <b>KHÔNG</b> chứa "phantichkinhte123" → wrap bằng <code>&lt;u&gt;</code>: <code>&lt;u&gt;&lt;a href="..."&gt;text&lt;/a&gt;&lt;/u&gt;</code>.<br>
+                Nếu <code>&lt;u&gt;</code> bọc cả link lẫn chữ thường (chữ gõ tiếp sau link trong Blogger, vd <code>&lt;u&gt;&lt;a&gt;…&lt;/a&gt;, &lt;/u&gt;</code>) → gỡ ra, chỉ gạch chân đúng link.<br>
                 Nếu đã có <code>&lt;u&gt;</code> bọc ngoài rồi thì bỏ qua.<br>
                 Xung đột với A5 — không thể bật cùng lúc.
             </div>
@@ -847,24 +848,34 @@ function processA3(html) {
 
 function processA2(html) {
     let count = 0;
+    const doc = new DOMParser().parseFromString('<div id="a2-root">' + html + '</div>', 'text/html');
+    const root = doc.getElementById('a2-root');
+    const isExternal = a => a.hasAttribute('href') && !/phantichkinhte123/i.test(a.getAttribute('href'));
+    // Whitespace-only text nodes don't count; &nbsp; does (an underlined &nbsp; shows as a visible line).
+    const significant = el => Array.from(el.childNodes).filter(n => !(n.nodeType === 3 && /^[ \t\r\n]*$/.test(n.textContent)));
 
-    // Step 1: Mark links already wrapped in <u> to skip them
-    html = html.replace(/<u>\s*(<a\s[^>]*>[\s\S]*?<\/a>)\s*<\/u>/gi, function(m, aTag) {
-        return '___U_KEEP_START___' + aTag + '___U_KEEP_END___';
-    });
-
-    // Step 2: Wrap <a> (not phantichkinhte123) with <u>
-    html = html.replace(/<a(\s[^>]*?)href="([^"]*)"([^>]*?)>([\s\S]*?)<\/a>/gi, function(m, pre, href, post, content) {
-        if (/phantichkinhte123/i.test(href)) return m;
+    // 1. A <u> holding an external link plus other content (text typed after the link in the editor,
+    //    or a second <u>): remove it, the link gets its own <u> below.
+    root.querySelectorAll('u').forEach(u => {
+        if (!Array.from(u.querySelectorAll('a')).some(isExternal)) return;
+        const kids = significant(u);
+        if (kids.length === 1 && kids[0].nodeName === 'A') return;
+        unwrapEl(u);
         count++;
-        return '<u><a' + pre + 'href="' + href + '"' + post + '>' + content + '</a></u>';
     });
 
-    // Step 3: Restore already-wrapped links
-    html = html.replace(/___U_KEEP_START___/g, '<u>');
-    html = html.replace(/___U_KEEP_END___/g, '</u>');
+    // 2. Every external link sits alone in its own <u>.
+    root.querySelectorAll('a').forEach(a => {
+        if (!isExternal(a) || a.querySelector('u')) return;
+        const parent = a.parentNode;
+        if (parent.nodeName === 'U' && significant(parent).length === 1) return;
+        const u = doc.createElement('u');
+        a.replaceWith(u);
+        u.appendChild(a);
+        count++;
+    });
 
-    return { html, count, label: 'A2 — Gạch chân hyperlink' };
+    return { html: root.innerHTML, count, label: 'A2 — Gạch chân hyperlink' };
 }
 
 function processA5(html) {
