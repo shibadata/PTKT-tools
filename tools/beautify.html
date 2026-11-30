@@ -291,7 +291,7 @@
 
     <!-- TEXT CASE (plain text, independent of Beautify) -->
     <hr class="case-divider">
-    <h2 class="case-title">Đổi chữ hoa/thường</h2>
+    <h2 class="case-title">Đổi chữ hoa/thường và tạo slug</h2>
     <p class="case-note">Chỉ dùng cho text thuần, không phải HTML. Bấm nút là đổi ngay trong ô.</p>
     <div class="form-group">
         <textarea id="caseText" placeholder="Dán text vào đây..."></textarea>
@@ -300,9 +300,10 @@
         <button class="primary" data-case="upper">VIẾT HOA HẾT</button>
         <button class="primary" data-case="sentence">Viết hoa đầu câu</button>
         <button class="primary" data-case="lower">viết thường hết</button>
+        <button class="primary" data-case="slug">tao-slug</button>
         <button class="success" id="btnCaseCopy">Copy</button>
     </div>
-    <p class="case-note">Lưu ý: "Viết hoa đầu câu" chỉ viết hoa chữ đầu mỗi câu và mỗi dòng. Tên riêng (Mỹ, Adam Smith…) sẽ thành chữ thường, cần sửa tay.</p>
+    <p class="case-note">Lưu ý: "Viết hoa đầu câu" chỉ viết hoa chữ đầu mỗi câu và mỗi dòng. Tên riêng (Mỹ, Adam Smith…) sẽ thành chữ thường, cần sửa tay.<br>"tao-slug": bỏ dấu, đ → d, chữ thường, mọi ký tự khác chữ/số thành dấu gạch ngang. Nhiều dòng thì mỗi dòng một slug.</p>
 </div>
 
 <script>
@@ -995,6 +996,14 @@ document.getElementById('btnRun').addEventListener('click', async function() {
 // TEXT CASE
 // ============================================================
 
+function toSlug(line) {
+    return line.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+}
+
 function toSentenceCase(text) {
     const lower = text.toLocaleLowerCase('vi');
     // Capitalise the first letter of the text, of each line, and after . ! ? … (skipping opening quotes/brackets).
@@ -1021,6 +1030,7 @@ document.querySelectorAll('[data-case]').forEach(btn => btn.addEventListener('cl
     const mode = this.dataset.case;
     if (mode === 'upper') ta.value = ta.value.toLocaleUpperCase('vi');
     else if (mode === 'lower') ta.value = ta.value.toLocaleLowerCase('vi');
+    else if (mode === 'slug') ta.value = ta.value.split('\n').map(toSlug).join('\n');
     else ta.value = toSentenceCase(ta.value);
 }));
 
