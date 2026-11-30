@@ -687,7 +687,26 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function wpSeparator() { return `<!-- wp:separator -->\n<hr class="wp-block-separator has-alpha-channel-opacity" />\n<!-- /wp:separator -->`; }
     function wpDetails(summary, contentHtml) {
-        return `<!-- wp:details -->\n<details class="wp-block-details"><summary>${summary}</summary><!-- wp:paragraph -->\n<p>${contentHtml}</p>\n<!-- /wp:paragraph --></details>\n<!-- /wp:details -->`;
+        const para = html => `<!-- wp:paragraph -->\n<p>${html}</p>\n<!-- /wp:paragraph -->`;
+        let inner;
+        if (/<(p|ul|ol)[\s>]/i.test(contentHtml)) {
+            // Content already has paragraphs/lists: one inner block each, instead of wrapping
+            // everything in a single <p> (which produced <p><p>…</p></p>).
+            const doc = new DOMParser().parseFromString('<div>' + contentHtml + '</div>', 'text/html');
+            const parts = [];
+            let loose = '';
+            const flush = () => { if (loose.trim()) parts.push(para(loose.trim())); loose = ''; };
+            doc.body.firstChild.childNodes.forEach(n => {
+                if (n.nodeType === 1 && n.tagName === 'P') { flush(); if (n.innerHTML.trim()) parts.push(para(n.innerHTML.trim())); }
+                else if (n.nodeType === 1 && /^(UL|OL)$/.test(n.tagName)) { flush(); parts.push(wpListBlock(n, li => li.innerHTML.trim())); }
+                else loose += n.nodeType === 1 ? n.outerHTML : escText(n.textContent);
+            });
+            flush();
+            inner = parts.join('\n');
+        } else {
+            inner = para(contentHtml);
+        }
+        return `<!-- wp:details -->\n<details class="wp-block-details"><summary>${summary}</summary>${inner}</details>\n<!-- /wp:details -->`;
     }
 
     function processSeparatorDiv(div) {
