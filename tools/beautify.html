@@ -418,6 +418,11 @@ function processB6(html) {
         if (/font-weight:\s*(normal|400)/i.test(b.getAttribute('style') || '')) { unwrapEl(b); count++; }
     });
 
+    // 1b. Clipboard leftovers: <meta charset>, <br class="Apple-interchange-newline">,
+    //     and <br> sitting directly between blocks.
+    root.querySelectorAll('meta, br.Apple-interchange-newline').forEach(el => { el.remove(); count++; });
+    Array.from(root.children).forEach(el => { if (el.tagName === 'BR') { el.remove(); count++; } });
+
     // 2. Docs-only attributes.
     root.querySelectorAll('[dir], [role], [aria-level], [face]').forEach(el => {
         ['dir', 'role', 'aria-level', 'face'].forEach(a => { if (el.hasAttribute(a)) { el.removeAttribute(a); count++; } });
@@ -460,7 +465,12 @@ function processB6(html) {
     // 5. Headings h4–h6 → paragraphs (the PTKT layout only uses h1–h3).
     root.querySelectorAll('h4, h5, h6').forEach(h => {
         const p = doc.createElement('p');
-        if (h.getAttribute('style')) p.setAttribute('style', h.getAttribute('style'));
+        if (h.getAttribute('style')) {
+            // Heading spacing from Docs (margin-top:14pt etc.) is not paragraph spacing.
+            const hs = parseStyle(h.getAttribute('style'));
+            delete hs['margin-top']; delete hs['margin-bottom'];
+            setStyleObj(p, hs);
+        }
         while (h.firstChild) p.appendChild(h.firstChild);
         const hasBold = p.querySelector('b, strong') || /font-weight:\s*(bold|[6-9]00)/i.test(p.innerHTML);
         if (!hasBold && p.textContent.trim()) {
