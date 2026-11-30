@@ -409,16 +409,18 @@ document.addEventListener('DOMContentLoaded', function() {
         return `<!-- wp:paragraph${attrStr} -->\n<p${classStr}${styleAttr}>${innerHtml}</p>\n<!-- /wp:paragraph -->`;
     }
 
-    function wpHeading(innerHtml, level, textAlign, fontSize) {
+    function wpHeading(innerHtml, level, textAlign, fontSize, fontSizePreset) {
         let jsonParts = [];
         if (level !== 2) jsonParts.push(`"level":${level}`);
         let styleParts = [];
         if (textAlign && textAlign !== 'left') styleParts.push(`"textAlign":"${textAlign}"`);
         if (fontSize) styleParts.push(`"fontSize":"${fontSize}"`);
         if (styleParts.length > 0) jsonParts.push(`"style":{"typography":{${styleParts.join(',')}}}`);
+        if (fontSizePreset) jsonParts.push(`"fontSize":"${fontSizePreset}"`);
         let attrStr = jsonParts.length > 0 ? ' {' + jsonParts.join(',') + '}' : '';
         let classList = ['wp-block-heading'];
         if (textAlign && textAlign !== 'left') classList.push('has-text-align-' + textAlign);
+        if (fontSizePreset) classList.push('has-' + fontSizePreset + '-font-size');
         let classStr = ' class="' + classList.join(' ') + '"';
         let styles = [];
         if (fontSize) styles.push('font-size:' + fontSize);
@@ -426,14 +428,35 @@ document.addEventListener('DOMContentLoaded', function() {
         return `<!-- wp:heading${attrStr} -->\n<h${level}${classStr}${styleStr}>${innerHtml}</h${level}>\n<!-- /wp:heading -->`;
     }
 
-    function wpImage(src, alt, caption, align, width, height) {
+    // Max display width for centered images (matches the WP content width).
+    const WP_IMG_MAX_WIDTH = 840;
+
+    // Blogger image URLs come in two forms: ...=w564-h189 (old) and .../w564-h189/file.jpg (new).
+    // Both are switched to the original-size variant.
+    function upgradeBloggerSrc(src) {
+        src = src.replace(/=w\d+(-h\d+)?$/, '=s16000');
+        src = src.replace(/=s\d+$/, '=s16000');
+        src = src.replace(/\/(?:w\d+(?:-h\d+)?|s\d+|h\d+)(?:-[a-z0-9-]+)?\/([^\/]+)$/i, '/s16000/$1');
+        return src;
+    }
+
+    function bloggerImageBlock(img, alt, caption, align) {
+        const src = upgradeBloggerSrc(img.getAttribute('src') || '');
+        if (align !== 'center') return wpImage(src, alt, caption, align, '', '');
+        const ow = parseInt(img.getAttribute('data-original-width') || img.getAttribute('width'), 10);
+        const oh = parseInt(img.getAttribute('data-original-height') || img.getAttribute('height'), 10);
+        if (!ow || !oh) return wpImage(src, alt, caption, align, '', '');
+        const width = Math.min(ow, WP_IMG_MAX_WIDTH) + 'px';
+        return wpImage(src, alt, caption, align, width, 'auto', String(ow / oh));
+    }
+
+    function wpImage(src, alt, caption, align, width, height, aspectRatio) {
         let jsonParts = [];
-        if (align) jsonParts.push(`"align":"${align}"`);
+        if (width) jsonParts.push(`"width":"${width}"`);
+        if (height) jsonParts.push(`"height":"${height}"`);
+        if (aspectRatio) jsonParts.push(`"aspectRatio":"${aspectRatio}"`);
         jsonParts.push(`"sizeSlug":"large"`);
-        if (width || height) {
-            if (width) jsonParts.push(`"width":"${width}"`);
-            if (height) jsonParts.push(`"height":"${height}"`);
-        }
+        if (align) jsonParts.push(`"align":"${align}"`);
         let attrStr = jsonParts.length > 0 ? ' {' + jsonParts.join(',') + '}' : '';
         let classList = ['wp-block-image'];
         if (align) classList.push('align' + align);
@@ -443,6 +466,7 @@ document.addEventListener('DOMContentLoaded', function() {
         let imgStyle = '';
         if (width || height) {
             let parts = [];
+            if (aspectRatio) parts.push('aspect-ratio:' + aspectRatio);
             if (width) parts.push('width:' + width);
             if (height) parts.push('height:' + height);
             imgStyle = ' style="' + parts.join(';') + '"';
@@ -607,9 +631,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 const img = node.querySelector('img');
                 const captionTd = node.querySelector('td.tr-caption');
                 if (img) {
-                    let src = img.getAttribute('src') || '';
-                    src = src.replace(/=w\d+(-h\d+)?$/, '=s16000');
-                    src = src.replace(/=s\d+$/, '=s16000');
                     const caption = captionTd ? cleanInnerHtml(captionTd) : '';
                     stats.images++;
                     let align = 'center';
@@ -620,7 +641,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     } else if (tableAlign === 'right' || tableStyle.includes('float: right') || tableStyle.includes('float:right') || tableStyle.includes('text-align: right')) {
                         align = 'right';
                     }
-                    blocks.push(wpImage(src, '', caption, align, '', ''));
+                    blocks.push(bloggerImageBlock(img, '', caption, align));
                 }
                 i++; continue;
             }
@@ -745,9 +766,6 @@ document.addEventListener('DOMContentLoaded', function() {
         if (captionTable) {
             const img = captionTable.querySelector('img');
             if (img) {
-                let src = img.getAttribute('src') || '';
-                src = src.replace(/=w\d+(-h\d+)?$/, '=s16000');
-                src = src.replace(/=s\d+$/, '=s16000');
                 // Get first non-empty tr-caption td text as caption
                 let caption = '';
                 captionTable.querySelectorAll('td.tr-caption').forEach(td => {
@@ -755,26 +773,25 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (!caption && t) caption = t;
                 });
                 stats.images++;
-                return wpImage(src, '', caption, 'center', '', '');
+                return bloggerImageBlock(img, '', caption, 'center');
             }
         }
         // If paragraph contains a standalone img (no wrapping table), extract as image block
         const directImg = node.querySelector('img');
         if (directImg) {
-            let src = directImg.getAttribute('src') || '';
-            src = src.replace(/=w\d+(-h\d+)?$/, '=s16000');
-            src = src.replace(/=s\d+$/, '=s16000');
             const alt = directImg.getAttribute('alt') || '';
             stats.images++;
-            return wpImage(src, alt, '', 'center', '', '');
+            return bloggerImageBlock(directImg, alt, '', 'center');
         }
         const textAlign = getTextAlign(node);
         const paddingLeft = getPaddingLeft(node);
         if (isBoldOnlyParagraph(node)) {
             if (hasFontSizeInBold(node)) {
+                // Title-style paragraph: keep its alignment, and x-large/xx-large → WP "x-large" preset.
+                const bigFont = node.querySelector('span[style*="x-large"]') ? 'x-large' : '';
                 let innerHtml = cleanInnerHtml(node);
                 stats.headings++;
-                return wpHeading(innerHtml, 2, '', '');
+                return wpHeading(innerHtml, 2, textAlign, '', bigFont);
             } else {
                 let innerHtml = cleanInnerHtml(node);
                 const plainText = node.textContent.trim();
@@ -1329,7 +1346,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function sanitizeInput(rawHtml) {
         // Strip HTML comments (Google Docs/AI Overviews markers like <!--TgQPHd|[]-->, MS Office <!--[if ...]-->, etc.)
-        let cleaned = rawHtml.replace(/<!--[\s\S]*?-->/g, '');
+        // Keep the Blogger read-more marker <!--more-->, it becomes a wp:more block.
+        let cleaned = rawHtml.replace(/<!--([\s\S]*?)-->/g, (m, body) => body.trim() === 'more' ? '<!--more-->' : '');
         // Strip Google Docs copy-service noise attributes that leak into pasted HTML
         cleaned = cleaned.replace(/\s+data-(?:sfc-root|sfc-cb|processed|copy-service-computed-style|subtree)="[^"]*"/g, '');
         cleaned = cleaned.replace(/\s+data-(?:sfc-root|sfc-cb|processed|copy-service-computed-style|subtree)='[^']*'/g, '');
