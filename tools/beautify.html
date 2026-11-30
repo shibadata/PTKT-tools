@@ -97,6 +97,10 @@
         }
     .b64-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid #eee; }
 .b64-row img { max-height: 60px; max-width: 90px; border: 1px solid #ddd; }
+.case-divider { border: none; border-top: 1px solid #e0e0e0; margin: 28px 0 16px; }
+.case-title { font-size: 18px; margin: 0 0 4px; }
+.case-note { font-size: 13px; color: #666; margin: 4px 0 10px; }
+#caseText { min-height: 120px; }
 </style>
 </head>
 <body>
@@ -284,6 +288,21 @@
         <textarea id="outputHTML" placeholder="Kết quả sẽ hiển thị ở đây..." readonly></textarea>
     </div>
     <button class="success" id="btnCopy" disabled>Copy kết quả</button>
+
+    <!-- TEXT CASE (plain text, independent of Beautify) -->
+    <hr class="case-divider">
+    <h2 class="case-title">Đổi chữ hoa/thường</h2>
+    <p class="case-note">Chỉ dùng cho text thuần, không phải HTML. Bấm nút là đổi ngay trong ô.</p>
+    <div class="form-group">
+        <textarea id="caseText" placeholder="Dán text vào đây..."></textarea>
+    </div>
+    <div class="btn-row">
+        <button class="primary" data-case="upper">VIẾT HOA HẾT</button>
+        <button class="primary" data-case="sentence">Viết hoa đầu câu</button>
+        <button class="primary" data-case="lower">viết thường hết</button>
+        <button class="success" id="btnCaseCopy">Copy</button>
+    </div>
+    <p class="case-note">Lưu ý: "Viết hoa đầu câu" chỉ viết hoa chữ đầu mỗi câu và mỗi dòng. Tên riêng (Mỹ, Adam Smith…) sẽ thành chữ thường, cần sửa tay.</p>
 </div>
 
 <script>
@@ -970,6 +989,44 @@ document.getElementById('btnRun').addEventListener('click', async function() {
     if (warnings.length) msg += '\n' + warnings.join('\n') + '\n';
     msg += '\nPlatform: ' + (platform === 'blogger' ? 'Blogger' : 'WordPress');
     showStatus(msg, 'success');
+});
+
+// ============================================================
+// TEXT CASE
+// ============================================================
+
+function toSentenceCase(text) {
+    const lower = text.toLocaleLowerCase('vi');
+    // Capitalise the first letter of the text, of each line, and after . ! ? … (skipping opening quotes/brackets).
+    let out = lower.replace(/(^|[.!?…]\s+|\n\s*)([“"'‘(\[«]*)(\p{L})/gu,
+        (m, lead, open, ch) => lead + open + ch.toLocaleUpperCase('vi'));
+    if (out.length !== text.length) return out;
+    // Dotted abbreviations (A.I., U.S.): keep as written, and don't treat their final dot as a sentence end.
+    const abbr = /(?<!\p{L})(?:\p{L}\.){2,}/gu;
+    let m;
+    while ((m = abbr.exec(text)) !== null) {
+        const end = m.index + m[0].length;
+        out = out.slice(0, m.index) + m[0] + out.slice(end);
+        const next = out.slice(end).match(/^[ \t]+(\p{L})/u);
+        if (next) {
+            const at = end + next[0].length - 1;
+            out = out.slice(0, at) + out[at].toLocaleLowerCase('vi') + out.slice(at + 1);
+        }
+    }
+    return out;
+}
+
+document.querySelectorAll('[data-case]').forEach(btn => btn.addEventListener('click', function() {
+    const ta = document.getElementById('caseText');
+    const mode = this.dataset.case;
+    if (mode === 'upper') ta.value = ta.value.toLocaleUpperCase('vi');
+    else if (mode === 'lower') ta.value = ta.value.toLocaleLowerCase('vi');
+    else ta.value = toSentenceCase(ta.value);
+}));
+
+document.getElementById('btnCaseCopy').addEventListener('click', function() {
+    const ta = document.getElementById('caseText');
+    navigator.clipboard.writeText(ta.value).catch(() => { ta.select(); document.execCommand('copy'); });
 });
 
 // Copy
