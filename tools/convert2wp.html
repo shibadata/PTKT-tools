@@ -862,21 +862,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 i++; continue;
             }
             if (tag === 'ul' || tag === 'ol') {
-                const items = node.querySelectorAll('li');
-                let listItems = '';
-                items.forEach(li => {
-                    const inner = cleanInnerHtml(li);
-                    if (inner.trim()) {
-                        listItems += `<!-- wp:list-item -->\n<li>${inner}</li>\n<!-- /wp:list-item -->\n`;
-                    }
-                });
-                if (listItems) {
-                    const listTag = tag;
-                    const blockName = tag === 'ol' ? 'list {"ordered":true}' : 'list';
-                    const listClass = 'wp-block-list';
-                    stats.lists++;
-                    blocks.push(`<!-- wp:${blockName} -->\n<${listTag} class="${listClass}">${listItems}</${listTag}>\n<!-- /wp:list -->`);
-                }
+                // Direct <li> children only; nested lists become inner list blocks
+                // (querySelectorAll('li') used to repeat every nested item).
+                const block = wpListBlock(node, cleanInnerHtml);
+                if (block) { stats.lists++; blocks.push(block); }
                 i++; continue;
             }
             if (tag === 'div' && isSeparatorDiv(node)) {
@@ -1293,20 +1282,31 @@ document.addEventListener('DOMContentLoaded', function() {
         return `<!-- wp:separator -->\n<hr class="wp-block-separator has-alpha-channel-opacity"/>\n<!-- /wp:separator -->`;
     }
 
-    function wpListWp(node) {
-        const items = node.querySelectorAll(':scope > li');
-        let listItems = '';
-        items.forEach(li => {
-            const inner = processInlineWp(li);
-            if (inner.trim()) {
-                listItems += `<!-- wp:list-item -->\n<li>${wrapBody(inner)}</li>\n<!-- /wp:list-item -->\n`;
+    // core/list with nested lists as inner list blocks. itemHtml renders an <li>'s own
+    // content (nested lists already removed); it differs between Blogger and WP mode.
+    function wpListBlock(listEl, itemHtml) {
+        let items = '';
+        listEl.querySelectorAll(':scope > li').forEach(li => {
+            const own = li.cloneNode(true);
+            own.querySelectorAll(':scope > ul, :scope > ol').forEach(l => l.remove());
+            const inner = itemHtml(own);
+            const nested = Array.from(li.querySelectorAll(':scope > ul, :scope > ol'))
+                .map(l => wpListBlock(l, itemHtml)).filter(Boolean).join('\n');
+            if (inner.trim() || nested) {
+                items += `<!-- wp:list-item -->\n<li>${inner}${nested}</li>\n<!-- /wp:list-item -->\n`;
             }
         });
-        if (!listItems) return '';
-        const ordered = node.tagName.toLowerCase() === 'ol';
-        const blockName = ordered ? 'list {"ordered":true}' : 'list';
-        const listTag = ordered ? 'ol' : 'ul';
-        return `<!-- wp:${blockName} -->\n<${listTag} class="wp-block-list">${listItems}</${listTag}>\n<!-- /wp:list -->`;
+        if (!items) return '';
+        const ordered = listEl.tagName.toLowerCase() === 'ol';
+        const tag = ordered ? 'ol' : 'ul';
+        return `<!-- wp:${ordered ? 'list {"ordered":true}' : 'list'} -->\n<${tag} class="wp-block-list">${items}</${tag}>\n<!-- /wp:list -->`;
+    }
+
+    function wpListWp(node) {
+        return wpListBlock(node, li => {
+            const inner = processInlineWp(li);
+            return inner.trim() ? wrapBody(inner) : '';
+        });
     }
 
     function wpQuoteWp(node) {
