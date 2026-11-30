@@ -579,8 +579,12 @@ document.addEventListener('DOMContentLoaded', function() {
     // Blogger image URLs come in two forms: ...=w564-h189 (old) and .../w564-h189/file.jpg (new).
     // Both are switched to the original-size variant.
     function upgradeBloggerSrc(src) {
-        src = src.replace(/=w\d+(-h\d+)?$/, '=s16000');
-        src = src.replace(/=s\d+$/, '=s16000');
+        // Only Google-hosted Blogger images understand these size tokens; on any other
+        // host a path like /media/s3/chart.png must be left alone.
+        if (!/^(https?:)?\/\/([a-z0-9-]+\.)*(googleusercontent\.com|bp\.blogspot\.com)\//i.test(src)) return src;
+        // Old style: ...=w400-h267, =s1600, =w400-h267-rw (any trailing -options).
+        src = src.replace(/=(?:w\d+(?:-h\d+)?|s\d+|h\d+)(?:-[a-z0-9]+)*$/i, '=s16000');
+        // New style: .../w564-h189/file.jpg, .../s1600/file.jpg, .../w72-h72-rw/file.png
         src = src.replace(/\/(?:w\d+(?:-h\d+)?|s\d+|h\d+)(?:-[a-z0-9-]+)?\/([^\/]+)$/i, '/s16000/$1');
         return src;
     }
