@@ -441,8 +441,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function bloggerImageBlock(img, alt, caption, align) {
+        // Floated images (e.g. author avatar) keep Blogger's small size as-is.
+        if (align !== 'center') return wpImage(img.getAttribute('src') || '', alt, caption, align, '', '');
         const src = upgradeBloggerSrc(img.getAttribute('src') || '');
-        if (align !== 'center') return wpImage(src, alt, caption, align, '', '');
         const ow = parseInt(img.getAttribute('data-original-width') || img.getAttribute('width'), 10);
         const oh = parseInt(img.getAttribute('data-original-height') || img.getAttribute('height'), 10);
         if (!ow || !oh) return wpImage(src, alt, caption, align, '', '');
