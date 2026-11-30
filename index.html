@@ -289,15 +289,7 @@
     const topbarTitle = document.getElementById('topbar-title');
     const topbarKey = document.getElementById('topbar-key');
 
-    // Map tool key → src file (chỉ load khi click, tránh load hết)
-    const toolSrc = {
-      footnote: 'tools/footnote.html',
-      beautify: 'tools/beautify.html',
-      convert:  'tools/convert2wp.html',
-      convert2blog: 'tools/convert2blog.html',
-      hyperlink:'tools/hyperlink.html',
-    };
-
+    // Every tool iframe loads up front, so switching tabs keeps whatever is pasted in each tool.
     navItems.forEach(item => {
       item.addEventListener('click', () => {
         const tool = item.dataset.tool;
@@ -315,12 +307,6 @@
         panels.forEach(p => p.classList.remove('active'));
         const panel = document.getElementById('panel-' + tool);
         panel.classList.add('active');
-
-        // Lazy load iframe nếu chưa có src
-        const iframe = panel.querySelector('iframe');
-        if (iframe && !iframe.src.includes(toolSrc[tool])) {
-          iframe.src = toolSrc[tool];
-        }
       });
     });
   </script>

@@ -374,19 +374,7 @@ function buildStyle(obj) {
     return Object.entries(obj).map(([k, v]) => k + ': ' + v).join('; ');
 }
 
-/** Merge properties into an existing style attribute string */
-function mergeIntoStyle(existingStyle, newProps) {
-    const obj = parseStyle(existingStyle);
-    Object.assign(obj, newProps);
-    return buildStyle(obj);
-}
 
-/** Remove properties from style string, return cleaned string */
-function removeFromStyle(styleStr, propsToRemove) {
-    const obj = parseStyle(styleStr);
-    propsToRemove.forEach(p => delete obj[p]);
-    return buildStyle(obj);
-}
 
 // ============================================================
 // GROUP B: CLEAN

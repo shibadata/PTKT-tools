@@ -145,14 +145,14 @@
             <li>Strip inline styles (font-family, font-size, color, MSO...)</li>
             <li>Giữ padding/margin-left (thụt lùi đoạn)</li>
             <li>Clean link patterns (underline-word → clean link)</li>
-            <li>H1 → H2 (font-size 36px), bold paragraphs with font-size → H2</li>
+            <li>H1 → H2 (tiêu đề đầu tiên: căn giữa, cỡ x-large), bold paragraphs with font-size → H2 (font-size x-large → preset x-large)</li>
             <li>Toggle (checkbox hack) → WordPress details block</li>
             <li><code>&lt;!--more--&gt;</code> → WordPress more block</li>
             <li>Footnote/Endnote: giữ nguyên ID links</li>
         </ul>
         <ul class="instr-wp">
             <li>Heading h1 → h2, giữ level cho h3–h6</li>
-            <li>Ảnh → image placeholder trống <code>&lt;figure&gt;&lt;img alt=""/&gt;&lt;/figure&gt;</code>, kèm URL gốc ngay dưới để m làm ảnh</li>
+            <li>Ảnh → một đoạn chứa URL gốc của ảnh, để m chèn ảnh tay</li>
             <li>Link → apply PTKT style <code>color: #C00000; text-decoration: underline</code></li>
             <li>Text wrap <code>&lt;span style="color: #393939"&gt;</code> (inner color override)</li>
             <li>Drop inline font-size/font-family, giữ color</li>
@@ -409,23 +409,17 @@ document.addEventListener('DOMContentLoaded', function() {
         return `<!-- wp:paragraph${attrStr} -->\n<p${classStr}${styleAttr}>${innerHtml}</p>\n<!-- /wp:paragraph -->`;
     }
 
-    function wpHeading(innerHtml, level, textAlign, fontSize, fontSizePreset) {
+    // fontSizePreset: a WP preset slug such as "x-large" (empty for none).
+    function wpHeading(innerHtml, level, textAlign, fontSizePreset) {
         let jsonParts = [];
         if (level !== 2) jsonParts.push(`"level":${level}`);
-        let styleParts = [];
-        if (textAlign && textAlign !== 'left') styleParts.push(`"textAlign":"${textAlign}"`);
-        if (fontSize) styleParts.push(`"fontSize":"${fontSize}"`);
-        if (styleParts.length > 0) jsonParts.push(`"style":{"typography":{${styleParts.join(',')}}}`);
+        if (textAlign && textAlign !== 'left') jsonParts.push(`"style":{"typography":{"textAlign":"${textAlign}"}}`);
         if (fontSizePreset) jsonParts.push(`"fontSize":"${fontSizePreset}"`);
         let attrStr = jsonParts.length > 0 ? ' {' + jsonParts.join(',') + '}' : '';
         let classList = ['wp-block-heading'];
         if (textAlign && textAlign !== 'left') classList.push('has-text-align-' + textAlign);
         if (fontSizePreset) classList.push('has-' + fontSizePreset + '-font-size');
-        let classStr = ' class="' + classList.join(' ') + '"';
-        let styles = [];
-        if (fontSize) styles.push('font-size:' + fontSize);
-        let styleStr = styles.length > 0 ? ' style="' + styles.join(';') + '"' : '';
-        return `<!-- wp:heading${attrStr} -->\n<h${level}${classStr}${styleStr}>${innerHtml}</h${level}>\n<!-- /wp:heading -->`;
+        return `<!-- wp:heading${attrStr} -->\n<h${level} class="${classList.join(' ')}">${innerHtml}</h${level}>\n<!-- /wp:heading -->`;
     }
 
     // Max display width for centered images (matches the WP content width).
@@ -614,7 +608,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const textAlign = getTextAlign(node) || 'center';
                 stats.headings++;
                 if (isFirstHeading) {
-                    blocks.push(wpHeading('<strong>' + innerHtml.replace(/<\/?strong>/gi, '') + '</strong>', 2, textAlign, '36px'));
+                    blocks.push(wpHeading('<strong>' + innerHtml.replace(/<\/?strong>/gi, '') + '</strong>', 2, textAlign, 'x-large'));
                     isFirstHeading = false;
                 } else {
                     blocks.push(wpHeading('<strong>' + innerHtml.replace(/<\/?strong>/gi, '') + '</strong>', 2, textAlign, ''));
@@ -793,7 +787,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const bigFont = node.querySelector('span[style*="x-large"]') ? 'x-large' : '';
                 let innerHtml = cleanInnerHtml(node);
                 stats.headings++;
-                return wpHeading(innerHtml, 2, textAlign, '', bigFont);
+                return wpHeading(innerHtml, 2, textAlign, bigFont);
             } else {
                 let innerHtml = cleanInnerHtml(node);
                 const plainText = node.textContent.trim();
@@ -1050,10 +1044,6 @@ document.addEventListener('DOMContentLoaded', function() {
         if (align && align !== 'left') classList.push('has-text-align-' + align);
         const classStr = ' class="' + classList.join(' ') + '"';
         return `<!-- wp:heading${attrStr} -->\n<h${level}${classStr}>${innerHtml}</h${level}>\n<!-- /wp:heading -->`;
-    }
-
-    function wpImagePlaceholder() {
-        return `<!-- wp:image -->\n<figure class="wp-block-image"><img alt=""/></figure>\n<!-- /wp:image -->`;
     }
 
     function trimImageUrl(url) {
