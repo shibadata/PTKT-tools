@@ -11,6 +11,7 @@ Bản dùng hằng ngày: GitHub Pages build từ `main` tại https://shibadata
 | `tools/convert2wp.html` | Blogger hoặc WordPress khác → WordPress block |
 | `tools/convert2blog.html` | WordPress → Blogger |
 | `tools/hyperlink.html` | Gắn hyperlink nội bộ theo `tools/hyperlinks.json`, duyệt từng chỗ trước khi gán |
+| `tools/embed.html` | Embed Builder: sinh HTML Blogger cho video YouTube, bảng tweet, ảnh quote. Chỉ Blogger; bản WordPress đi qua `convert2wp.html`. Chưa có test tự động |
 
 ## Test
 
