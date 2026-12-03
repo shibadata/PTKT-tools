@@ -615,6 +615,41 @@ document.addEventListener('DOMContentLoaded', function() {
         return 'center';
     }
 
+    // Alignment of one image inside a separator div. A CSS float on the image or a wrapper
+    // wins, nearest first; an align="left|right" attribute only counts when no float does
+    // (align="center" on Blogger caption tables says nothing); else the div's default.
+    function separatorImageAlign(img, div, fallback) {
+        let attrAlign = '';
+        for (let el = img; el && el !== div; el = el.parentElement) {
+            const m = (el.getAttribute('style') || '').match(/float\s*:\s*(left|right)/i);
+            if (m) return m[1].toLowerCase();
+            const al = (el.getAttribute('align') || '').toLowerCase();
+            if (!attrAlign && (al === 'left' || al === 'right')) attrAlign = al;
+        }
+        return attrAlign || fallback;
+    }
+
+    // Caption owned by one image inside a separator div: the tr-caption cell of its own
+    // caption table (not one of a table nested in it), else the figcaption of its own
+    // figure (given once, to the figure's last image). Empty or &nbsp;-only counts as none.
+    function separatorImageCaption(img, div) {
+        const table = img.closest('table.tr-caption-container');
+        if (table && div.contains(table)) {
+            for (const td of table.querySelectorAll('td.tr-caption')) {
+                if (td.closest('table.tr-caption-container') !== table) continue;
+                if (td.textContent.trim()) return cleanInnerHtml(td);
+            }
+        }
+        const fig = img.closest('figure');
+        if (fig && div.contains(fig)) {
+            const figImgs = fig.querySelectorAll('img');
+            if (figImgs[figImgs.length - 1] !== img) return '';
+            const fc = Array.from(fig.children).find(c => c.tagName === 'FIGCAPTION');
+            if (fc && fc.textContent.trim()) return cleanInnerHtml(fc);
+        }
+        return '';
+    }
+
     // Removes img and any link/span wrapper left empty by that.
     function removeImage(img, container) {
         let el = img;
@@ -724,14 +759,25 @@ document.addEventListener('DOMContentLoaded', function() {
         // Blogger centres images by default (div.separator carries text-align: center).
         // Only a float or an explicit left/right alignment overrides that.
         const divStyle = div.getAttribute('style') || '';
-        const inner = div.innerHTML;
-        let align = 'center';
-        if (/float:\s*left/i.test(inner) || /text-align:\s*left/i.test(divStyle)) align = 'left';
-        else if (/float:\s*right/i.test(inner) || /text-align:\s*right/i.test(divStyle)) align = 'right';
+        let divAlign = 'center';
+        if (/float\s*:\s*left/i.test(divStyle) || /text-align\s*:\s*left/i.test(divStyle)) divAlign = 'left';
+        else if (/float\s*:\s*right/i.test(divStyle) || /text-align\s*:\s*right/i.test(divStyle)) divAlign = 'right';
+        // Each image carries its own caption (author photos side by side, each with a
+        // tr-caption table). A loose <figcaption> keeps the old rule: the last image,
+        // unless that image already has a caption of its own.
+        const caps = imgs.map(img => separatorImageCaption(img, div));
+        const looseFc = Array.from(div.querySelectorAll('figcaption')).find(fc => {
+            const fig = fc.parentElement;
+            return !(fig && fig.tagName === 'FIGURE' && fig.querySelector('img'));
+        });
+        if (looseFc && looseFc.textContent.trim() && !caps[caps.length - 1]) {
+            caps[caps.length - 1] = cleanInnerHtml(looseFc);
+        }
         // Every image in the separator, not just the first (e.g. two author photos side by side).
         return imgs.map((img, i) => {
             const alt = img.getAttribute('alt') || '';
-            const cap = i === imgs.length - 1 ? caption : '';
+            const cap = caps[i];
+            const align = separatorImageAlign(img, div, divAlign);
             stats.images++;
             const shown = parseInt(img.getAttribute('width'), 10);
             if (shown && shown <= 200) {
