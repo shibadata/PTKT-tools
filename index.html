@@ -75,6 +75,20 @@
       text-transform: uppercase;
     }
 
+    .sidebar-repo {
+      display: block;
+      margin-top: 8px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--sidebar-text);
+      text-decoration: underline;
+      overflow-wrap: anywhere;
+    }
+
+    .sidebar-repo:hover {
+      color: var(--sidebar-active);
+    }
+
     .sidebar-section {
       padding: 20px 0 8px;
     }
@@ -116,7 +130,8 @@
       padding: 16px 20px;
       border-top: 1px solid #2e2e2e;
       font-size: 11px;
-      color: #444;
+      color: #777;
+      line-height: 1.6;
       font-family: var(--font-mono);
     }
 
@@ -219,6 +234,7 @@
     <div class="sidebar-header">
       <div class="sidebar-brand">PTKT Tools</div>
       <div class="sidebar-sub">Bộ công cụ nội bộ</div>
+      <a class="sidebar-repo" href="https://github.com/shibadata/PTKT-tools" target="_blank" rel="noopener">https://github.com/shibadata/PTKT-tools</a>
     </div>
 
     <div class="sidebar-section">
@@ -242,7 +258,9 @@
     </div>
 
     <div class="sidebar-footer">
-      v1.0 — PTKT
+      <div>v3.0 – PTKT</div>
+      <div>@Shiba</div>
+      <div>last update <span id="last-update">27/12/2026</span></div>
     </div>
   </aside>
 
@@ -288,6 +306,15 @@
     const panels = document.querySelectorAll('.tool-panel');
     const topbarTitle = document.getElementById('topbar-title');
     const topbarKey = document.getElementById('topbar-key');
+
+    // Date of the latest commit on main. The date in the HTML stays if GitHub cannot be reached.
+    fetch('https://api.github.com/repos/shibadata/PTKT-tools/commits/main')
+      .then(res => res.ok ? res.json() : Promise.reject(res.status))
+      .then(data => {
+        document.getElementById('last-update').textContent = new Date(data.commit.committer.date)
+          .toLocaleDateString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh' });
+      })
+      .catch(() => {});
 
     // Every tool iframe loads up front, so switching tabs keeps whatever is pasted in each tool.
     navItems.forEach(item => {
